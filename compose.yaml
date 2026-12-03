@@ -1,0 +1,27 @@
+name: celltrace-demo
+services:
+  ethereum:
+    image: ghcr.io/foundry-rs/foundry@sha256:043752653d5be351c71709091b3db97c4421c907eb40ea294195e7f532aadf46
+    entrypoint: ["anvil"]
+    command: ["--host", "0.0.0.0", "--chain-id", "31337", "--state", "/state/anvil.json"]
+    user: root
+    stop_grace_period: 30s
+    volumes:
+      - anvil-state:/state
+  registry-api:
+    image: ghcr.io/compellio/dcap-web@sha256:669f9feea1c933cd965dba083539199bd2d40cd6667c8153e91dce1445d3b2fc
+    depends_on:
+      - ethereum
+    ports:
+      - "127.0.0.1:${DCAP_PORT:-6061}:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      DCAP__PrivateKey: ${DCAP_SIGNER_PRIVATE_KEY:-}
+      DCAP__BlockchainUrl: http://ethereum:8545/
+      DCAP__BlockchainId: "31337"
+      DCAP__UriPrefix: http://localhost:${DCAP_PORT:-6061}/
+    volumes:
+      - registry-data:/data
+volumes:
+  anvil-state:
+  registry-data:

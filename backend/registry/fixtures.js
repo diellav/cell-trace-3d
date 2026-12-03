@@ -4,6 +4,15 @@ const vocabulary = 'https://celltrace.example/vocab/';
 export const profileIdentifier = `${vocabulary}BatteryPassportProfile`;
 export const batteryId = 'CT-BAT-001';
 
+export const demoRootProfile = {
+  '@context': {
+    '@version': 1.1,
+    schema: 'https://schema.org/',
+    tar: 'https://gateway.satp.ietf.org/asset_schema/',
+  },
+  '@id': 'https://gateway.satp.ietf.org/asset_schema/',
+};
+
 export function buildProfile(rootTarId) {
   return {
     '@context': [
