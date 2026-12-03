@@ -1,0 +1,11 @@
+{
+  "name": "celltrace-3d",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "validate": "node scripts/registry-demo.js preview",
+    "registry:demo": "node --env-file-if-exists=.env scripts/registry-demo.js",
+    "test": "node --test"
+  }
+}
