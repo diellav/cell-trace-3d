@@ -6,6 +6,15 @@
   "scripts": {
     "validate": "node scripts/registry-demo.js preview",
     "registry:demo": "node --env-file-if-exists=.env scripts/registry-demo.js",
-    "test": "node --test"
+    "registry:profiles": "node --env-file-if-exists=.env scripts/registry-profiles.js",
+    "api:smoke": "node --env-file-if-exists=.env scripts/api-smoke.js",
+    "test": "node --test",
+    "start": "node --env-file-if-exists=.env backend/server.js",
+    "start:api": "node --env-file-if-exists=.env backend/server.js",
+    "db:migrate": "node --env-file-if-exists=.env backend/migrate.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "pg": "^8.16.3"
   }
 }

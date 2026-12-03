@@ -40,9 +40,9 @@ async function exercise(registry, ids, remember) {
   const root = rootId ? await registry.get(rootId) : await registry.create(demoRootProfile);
   console.log(`DCAP_ROOT_TAR_ID=${root.id}`);
   await remember('rootId', root.id);
-  if ((rootId && root.id !== rootId) || !root.data['@context']) {
-    throw new Error('Configured Root Profile TAR did not resolve to the expected JSON-LD record.');
-  }
+  if (rootId && root.id !== rootId) throw new Error('Configured Root Profile TAR ID changed during lookup.');
+  requireMatchingRecord(root, demoRootProfile);
+  await registry.verifyVersion(root, demoRootProfile);
 
   const profilePayload = buildProfile(root.id);
   const profile = profileId ? await registry.get(profileId) : await registry.create(profilePayload);

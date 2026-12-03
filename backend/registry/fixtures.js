@@ -7,8 +7,25 @@ export const batteryId = 'CT-BAT-001';
 export const demoRootProfile = {
   '@context': {
     '@version': 1.1,
-    schema: 'https://schema.org/',
-    tar: 'https://gateway.satp.ietf.org/asset_schema/',
+    foaf: 'http://xmlns.com/foaf/0.1/',
+    schema: 'http://schema.org/',
+    skos: 'http://www.w3.org/2004/02/skos/core#',
+    xsd: 'http://www.w3.org/2001/XMLSchema#',
+    rdf: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#',
+    organization_key: {
+      '@id': 'https://gateway.satp.ietf.org/asset_schema_org_key',
+      '@context': {
+        public_key: {
+          '@id': 'https://gateway.satp.ietf.org/asset_schema_pub_key',
+          '@type': 'schema:string',
+        },
+        issued: {
+          '@id': 'https://gateway.satp.ietf.org/asset_schema_key_issued',
+          '@type': 'schema:string',
+        },
+      },
+    },
+    qualities: { '@id': 'https://gateway.satp.ietf.org/asset_schema_qualities' },
   },
   '@id': 'https://gateway.satp.ietf.org/asset_schema/',
 };

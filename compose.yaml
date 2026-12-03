@@ -22,6 +22,41 @@ services:
       DCAP__UriPrefix: http://localhost:${DCAP_PORT:-6061}/
     volumes:
       - registry-data:/data
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-celltrace}
+      POSTGRES_USER: ${POSTGRES_USER:-celltrace}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-celltrace_local_dev_only}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  celltrace-api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      registry-api:
+        condition: service_started
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgres://${POSTGRES_USER:-celltrace}:${POSTGRES_PASSWORD:-celltrace_local_dev_only}@postgres:5432/${POSTGRES_DB:-celltrace}
+      DCAP_BASE_URL: http://registry-api:8080
+      DCAP_ROOT_TAR_ID: ${DCAP_ROOT_TAR_ID:-}
+      DCAP_PROFILE_TAR_ID: ${DCAP_PROFILE_TAR_ID:-}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
+    ports:
+      - "127.0.0.1:${API_PORT:-3000}:3000"
 volumes:
   anvil-state:
   registry-data:
+  postgres-data:
