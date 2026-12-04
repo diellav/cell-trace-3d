@@ -72,6 +72,20 @@ h1 { font-size: clamp(2.15rem, 5vw, 3.2rem); letter-spacing: -.065em; line-heigh
 .status[data-status="open"], .status[data-status="needs-service"], .status[data-status="open-defect"] { background: #fff2de; color: #794200; border-color: #f5dfb8; }
 .verification-view { max-width: 780px; }
 .verification-description { margin-top: 12px; }
+.inventory-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 7px; }
+.inventory-note { margin-top: 12px; color: var(--muted); }
+.unit-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; text-align: left; gap: 8px; width: 100%; color: var(--ink); border: 1px solid var(--line); background: #f7fbf8; border-radius: 8px; padding: 10px; }
+.unit-row:hover { background: #eaf5ee; border-color: #a2c8b5; }
+.unit-row small, .model-summary span { display: block; color: var(--muted); font-size: .875rem; }
+.model-summary { border-left: 3px solid #86b9a2; padding: 4px 10px; background: #edf5f1; }
+.registration-form .message { margin: 12px 0; }
+.workspace-actions, .reader-brand { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.reader-brand svg { color: var(--green); }
+.reader .workspace { max-width: 1180px; }
+.access-page { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
+.access-page section { max-width: 440px; }
+.access-page h1 { font-size: 1.8rem; }
+.access-page fieldset { margin-top: 16px; }
 .status[data-status="not-registered"], .status[data-status="check-required"] { background: #f3f4f3; color: #4b5752; }
 .detail-body dl, .identity dl { display: grid; grid-template-columns: minmax(72px, auto) minmax(0, 1fr); gap: 7px 11px; font-size: .875rem; }
 .detail-body dl { margin: 13px 0; }

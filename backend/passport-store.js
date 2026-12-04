@@ -7,13 +7,14 @@ export async function savePassportSnapshot(client, record, verification) {
   }
 
   const profileTarId = data['@context'];
-  await client.query(`
+  const update = await client.query(`
     UPDATE passports
     SET profile_tar_id = $2, passport_tar_id = $3, registry_version = $4,
         registry_checksum = $5, registration_status = 'registered',
         registry_payload = $6::jsonb, updated_at = now()
-    WHERE battery_id = $1
+    WHERE battery_id = $1 AND (registry_version IS NULL OR registry_version <= $4)
   `, [battery.id, profileTarId, record.id, record.version, verification.checksum, JSON.stringify(data)]);
+  if (!update.rowCount) return;
 
   await client.query(`
     INSERT INTO passport_versions (battery_id, version, checksum, payload)

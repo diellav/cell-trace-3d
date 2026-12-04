@@ -4,6 +4,24 @@ CellTrace is a digital battery passport demo for the BlockJump hackathon. This p
 
 The React interface in `frontend/` runs the passport workflow against the CellTrace API and includes a clickable 2D battery schematic. All battery measurements and service events in the demo are simulated.
 
+## Pilot for BlockJump Challenge 2
+
+The pilot models a light-mobility battery manufacturer issuing passports for its own product line. The manufacturer registers units by model revision and serial number and can add service history. A buyer or recycler opens the separate reader view for a specific unit and verifies its current record through Compellio. The demo catalog contains only the pilot product line.
+
+Demo sequence: sign in as the pilot manufacturer, register a battery, record an inspection or repair, then select **Open reader view** and **Verify passport**. The issuer account is required for inventory, registration and service updates. Anyone with the unit's reader link can see its shared identity, specifications, service summary and registry status. The reader API excludes internal notes and defect details. The localhost link works on the machine running the demo.
+
+Configure local demo passwords in the ignored `.env` before starting the API. The startup process creates or refreshes these accounts in PostgreSQL and stores salted password hashes.
+
+| Account | Configuration | Access |
+| --- | --- | --- |
+| `manufacturer` (or `CELLTRACE_ISSUER_USER`) | `CELLTRACE_ISSUER_PASSWORD` | Inventory, registration, service and verification |
+| `inspector` | `CELLTRACE_INSPECTOR_PASSWORD` | Inventory, inspections, repairs and verification |
+| `reader` | `CELLTRACE_READER_PASSWORD` | Registered battery list and shared read-only passport views |
+
+A direct reader link also works without sign-in. Only authenticated readers can browse the reader inventory. New inspection and repair records identify the signed-in author on the staff side. Sessions expire after eight hours or on API restart. Production identity management, organization permissions and public deployment are outside this local PoC.
+
+For adoption, propose a pilot with one light-mobility manufacturer and one service or recycling partner. Start with one product line and assess registration time, completion of service records, and whether the partner can retrieve and verify a passport from its link.
+
 ## Start the demo with Docker Compose
 
 Requirements: Docker Desktop with Compose. Run these commands in the CellTrace repository.
@@ -47,34 +65,44 @@ npm run dev
 
 Open `http://127.0.0.1:5173`. Vite proxies `/api` to `http://127.0.0.1:3000`. If you changed `API_PORT`, set the Vite process environment variable `CELLTRACE_API_TARGET` to match before running Vite. The frontend requires no keys or database access.
 
-Use **Register demo battery** on a fresh database. Select **MOD-02**, add an inspection with a defect, record a repair and verify the passport. A previously registered passport opens directly.
+Sign in with the issuer credentials from your local `.env`. Open **Batteries** to search for an existing serial or choose a model and register a new unit with its label serial. Models provide the specifications and schematic. Every registered unit has its own CellTrace ID, TAR and service history. Serial matching ignores letter case within the manufacturer and model family. The catalog contains two simulated light-mobility models.
+
+Open the unit, select **MOD-02**, add a service-required inspection with a defect, record a repair and verify the passport. Existing demo records remain available in the inventory.
 
 `npm run build` creates `frontend/dist/`. From `frontend/`, `npm run preview` serves that build with the same API proxy. For another static host, route `/api` to the CellTrace API on the same origin.
 
 ### Run the flow from PowerShell
 
+For the automated sequence, run `npm run api:smoke` with the configured issuer credentials. For manual API calls, sign in first and reuse `-WebSession $issuer` on private requests.
+
+```powershell
+$cred = Get-Credential -UserName manufacturer -Message 'CellTrace pilot account from .env'
+$login = @{ username = $cred.UserName; password = $cred.GetNetworkCredential().Password } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:3000/api/v1/session -ContentType 'application/json' -Body $login -SessionVariable issuer
+```
+
 Register the demo passport. Repeating the request returns `409` rather than silently creating a second TAR.
 
 ```powershell
-$passport = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:3000/api/v1/passports -ContentType 'application/json' -Body '{"batteryId":"CT-BAT-001"}'
+$passport = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:3000/api/v1/passports -ContentType 'application/json' -Body '{"batteryId":"CT-BAT-001"}' -WebSession $issuer
 $passport.passport | Select-Object batteryId, passportTarId, registryVersion, registrationStatus
 ```
 
 Record an inspection and defect for `MOD-02`, then repair that same defect:
 
 ```powershell
-$inspection = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:3000/api/v1/passports/CT-BAT-001/inspections -ContentType 'application/json' -Body '{"componentId":"MOD-02","date":"2026-11-20","stateOfHealthPercent":87,"measuredPackVoltageV":36.4,"cycleCount":245,"result":"service-required","defectDescription":"Intermittent connector fault observed during simulated inspection."}'
+$inspection = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:3000/api/v1/passports/CT-BAT-001/inspections -ContentType 'application/json' -Body '{"componentId":"MOD-02","date":"2026-11-20","stateOfHealthPercent":87,"measuredPackVoltageV":36.4,"cycleCount":245,"result":"service-required","defectDescription":"Intermittent connector fault observed during simulated inspection."}' -WebSession $issuer
 
 $repairBody = @{ defectId = $inspection.defect.id; date = '2026-11-21'; serviceCenter = 'CellTrace Demo Service'; description = 'Connector replaced in the demo scenario.' } | ConvertTo-Json
-$repair = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:3000/api/v1/passports/CT-BAT-001/repairs -ContentType 'application/json' -Body $repairBody
+$repair = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:3000/api/v1/passports/CT-BAT-001/repairs -ContentType 'application/json' -Body $repairBody -WebSession $issuer
 ```
 
 Add the post-repair inspection, read the passport and verify the latest Registry version:
 
 ```powershell
-Invoke-RestMethod -Method Post -Uri http://127.0.0.1:3000/api/v1/passports/CT-BAT-001/inspections -ContentType 'application/json' -Body '{"componentId":"MOD-02","date":"2026-11-22","stateOfHealthPercent":87,"measuredPackVoltageV":36.5,"cycleCount":246,"result":"passed"}'
-Invoke-RestMethod http://127.0.0.1:3000/api/v1/passports/CT-BAT-001
-Invoke-RestMethod http://127.0.0.1:3000/api/v1/passports/CT-BAT-001/verification
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:3000/api/v1/passports/CT-BAT-001/inspections -ContentType 'application/json' -Body '{"componentId":"MOD-02","date":"2026-11-22","stateOfHealthPercent":87,"measuredPackVoltageV":36.5,"cycleCount":246,"result":"passed"}' -WebSession $issuer
+Invoke-RestMethod http://127.0.0.1:3000/api/v1/passports/CT-BAT-001 -WebSession $issuer
+Invoke-RestMethod http://127.0.0.1:3000/api/v1/passports/CT-BAT-001/verification -WebSession $issuer
 ```
 
 Each accepted service action updates the same TAR, verifies that the Registry returned a higher version, then stores the returned TAR ID, version, checksum, and payload snapshot in PostgreSQL. A Registry timeout during a write is reported as uncertain; read the passport to reconcile its latest Registry version before retrying the action.

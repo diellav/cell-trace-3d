@@ -6,7 +6,7 @@ if (!['localhost', '127.0.0.1', '[::1]', 'celltrace-api'].includes(baseUrl.hostn
 async function request(method, path, body) {
   const response = await fetch(new URL(path, baseUrl), {
     method,
-    headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+    headers: { Cookie: issuerCookie, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(90_000),
   });
@@ -14,6 +14,18 @@ async function request(method, path, body) {
   if (!response.ok) throw new Error(`${method} ${path} returned ${response.status}: ${data.error?.message ?? 'request failed'}`);
   return data;
 }
+
+const login = await fetch(new URL('/api/v1/session', baseUrl), {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    username: process.env.CELLTRACE_ISSUER_USER || 'manufacturer',
+    password: process.env.CELLTRACE_ISSUER_PASSWORD,
+  }),
+  signal: AbortSignal.timeout(10_000),
+});
+const issuerCookie = login.headers.get('set-cookie')?.split(';', 1)[0];
+if (!login.ok || !issuerCookie) throw new Error('Manufacturer sign-in failed. Set the local issuer credentials in .env.');
 
 let current;
 try {

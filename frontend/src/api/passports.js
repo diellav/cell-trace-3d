@@ -1,4 +1,3 @@
-export const DEMO_ID = 'CT-BAT-001';
 const collection = '/api/v1/passports';
 const passportPath = (id) => `${collection}/${encodeURIComponent(id)}`;
 
@@ -21,10 +20,12 @@ async function request(path, body) {
   const value = await response.json().catch(() => null);
   if (!response.ok || !value) {
     const error = value?.error;
+    if (error?.code === 'issuer_sign_in_required') window.dispatchEvent(new Event('celltrace:issuer-session-expired'));
     throw Object.assign(new Error(error?.message || (writing
       ? 'The API did not confirm this change. Reload the passport before retrying.'
       : `The API returned HTTP ${response.status}. Check Docker and reload.`)), {
       code: error?.code,
+      batteryId: error?.batteryId,
       status: response.status,
       uncertain: writing && (response.status >= 500 || !value),
     });
@@ -33,9 +34,23 @@ async function request(path, body) {
 }
 
 export const passportApi = {
+  list: () => request(collection),
+  models: () => request('/api/v1/battery-models'),
   read: (id) => request(passportPath(id)),
-  register: (id) => request(collection, { batteryId: id }),
+  register: (payload) => request(collection, payload),
   inspect: (id, payload) => request(`${passportPath(id)}/inspections`, payload),
   repair: (id, payload) => request(`${passportPath(id)}/repairs`, payload),
   verify: (id) => request(`${passportPath(id)}/verification`),
+};
+
+export const readerApi = {
+  list: () => request('/api/v1/read/passports'),
+  read: (id) => request(`/api/v1/read/passports/${encodeURIComponent(id)}`),
+  verify: (id) => request(`/api/v1/read/passports/${encodeURIComponent(id)}/verification`),
+};
+
+export const issuerSession = {
+  read: () => request('/api/v1/session'),
+  signIn: (credentials) => request('/api/v1/session', credentials),
+  signOut: () => request('/api/v1/session/logout', {}),
 };

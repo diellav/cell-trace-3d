@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { DEMO_ID, passportApi } from '../../api/passports.js';
+import { passportApi } from '../../api/passports.js';
 
-export function usePassport() {
+export function usePassport(batteryId, api = passportApi) {
   const [passport, setPassport] = useState(null);
   const [verification, setVerification] = useState(null);
   const [state, setState] = useState('loading');
@@ -11,11 +11,12 @@ export function usePassport() {
   const [reconcile, setReconcile] = useState(false);
 
   async function reload() {
+    if (!batteryId) return;
     setBusy('reload');
     setError('');
     setNotice('');
     try {
-      const result = await passportApi.read(DEMO_ID);
+      const result = await api.read(batteryId);
       setPassport(result.passport);
       setVerification(null);
       setState('ready');
@@ -42,7 +43,7 @@ export function usePassport() {
     setError('');
     setNotice('');
     try {
-      const result = await passportApi[action](DEMO_ID, payload);
+      const result = await api[action](batteryId, payload);
       if (action === 'verify') {
         if (result.version !== passport?.registryVersion || result.passportTarId !== passport?.passportTarId) {
           setReconcile(true);

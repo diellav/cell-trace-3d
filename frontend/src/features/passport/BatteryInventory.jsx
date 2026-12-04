@@ -1,0 +1,97 @@
+import { useState } from 'react';
+import { BatteryCharging, Search } from 'lucide-react';
+import { passportApi } from '../../api/passports.js';
+
+export default function BatteryInventory({ batteries, models, loading, error, onOpen, onRegistered, onRefresh, role }) {
+  const canRegister = role === 'manufacturer';
+  const [filter, setFilter] = useState('');
+  const [modelId, setModelId] = useState('');
+  const [serialNumber, setSerialNumber] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [blocked, setBlocked] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [existing, setExisting] = useState('');
+  const model = models.find((entry) => entry.id === modelId);
+  const modelById = new Map(models.map((entry) => [entry.id, entry]));
+  const query = filter.trim().toLowerCase();
+  const visible = batteries.filter((battery) => {
+    const entry = modelById.get(battery.modelId);
+    return [battery.serialNumber, battery.batteryId, battery.modelId, entry?.model, entry?.manufacturer]
+      .some((value) => value?.toLowerCase().includes(query));
+  });
+
+  async function register(event) {
+    event.preventDefault();
+    setBusy(true);
+    setFormError('');
+    setExisting('');
+    try {
+      const { passport } = await passportApi.register({ modelId, serialNumber: serialNumber.trim() });
+      onRegistered(passport);
+    } catch (failure) {
+      setExisting(failure.batteryId ?? '');
+      setFormError(failure.message);
+      if (failure.uncertain) setBlocked(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <>
+    <section className="hero"><div><span className="eyebrow">{role.toUpperCase()} WORKSPACE</span><h1>Batteries</h1>
+      <p>{canRegister ? 'Register a battery from your product line, then open its passport for a buyer or recycler.'
+        : role === 'inspector' ? 'Find a registered battery to view and record service events.'
+        : 'Find a registered battery to read its service history and verify its passport.'}</p></div></section>
+    {error && <p className="message error" role="alert">{error}</p>}
+    <div className={canRegister ? 'workspace-grid inventory-grid' : 'verification-view'}>
+      <section className="panel">
+        <header className="panel-header"><h2>Battery inventory</h2><Search size={18} /></header>
+        <div className="detail-body">
+          <label>Search batteries<input value={filter} onChange={(event) => setFilter(event.target.value)}
+            placeholder="Serial, model or passport ID" /></label>
+          {loading ? <p className="inventory-note" role="status">Loading batteries…</p>
+            : visible.length ? <ul className="inventory-list">{visible.map((battery) => {
+              const item = modelById.get(battery.modelId);
+              return <li key={battery.batteryId}><button type="button" className="unit-row" onClick={() => onOpen(battery.batteryId)}>
+                <span><strong>{battery.serialNumber ?? battery.batteryId}</strong>
+                  <small>{item ? `${item.model} · ${item.revision}` : battery.modelId ?? 'Model unavailable'}</small></span>
+                <span className="status">{battery.status.replaceAll('_', ' ')}</span>
+              </button></li>;
+            })}</ul> : <p className="inventory-note">{query ? 'No batteries match your search.' : 'No batteries registered yet.'}</p>}
+        </div>
+      </section>
+      {canRegister && <section className="panel">
+        <header className="panel-header"><div><h2>Register battery</h2><p>Use the model code and serial on the unit label.</p></div><BatteryCharging size={20} /></header>
+        <form className="detail-body registration-form" onSubmit={register}>
+          <fieldset disabled={busy || blocked || loading || !models.length}>
+            {models[0] && <div className="model-summary"><span>Passport issuer</span><strong>{models[0].manufacturer}</strong></div>}
+            <label>Battery model<select name="modelId" required value={modelId} onChange={(event) => {
+              setModelId(event.target.value); setExisting(''); setFormError('');
+            }}>
+              <option value="">Choose a model</option>
+              {models.map((entry) => <option key={entry.id} value={entry.id}>{entry.model} · {entry.revision} · {entry.deviceType}</option>)}
+            </select></label>
+            {model && <div className="model-summary">
+              <span>{model.specifications.nominalVoltageV} V · {model.specifications.capacityAh} Ah · {model.specifications.configuration}</span>
+            </div>}
+            <label>Serial number<input name="serialNumber" required maxLength={80} value={serialNumber}
+              onChange={(event) => { setSerialNumber(event.target.value); setExisting(''); setFormError(''); }} /></label>
+            <button className="button primary" type="submit" disabled={!modelId || !serialNumber.trim() || Boolean(existing)}>
+              {busy ? 'Registering…' : 'Register battery'}
+            </button>
+          </fieldset>
+          {formError && <p className="message error" role="alert">{formError}</p>}
+          {existing && <button className="button secondary" type="button" onClick={() => onOpen(existing)}>Open existing passport</button>}
+          {blocked && <button className="button secondary" type="button" onClick={async () => {
+            const updated = await onRefresh();
+            if (!updated) return;
+            const match = updated.find((battery) => battery.modelId === modelId &&
+              battery.serialNumber?.toUpperCase() === serialNumber.trim().toUpperCase());
+            if (match) setExisting(match.batteryId);
+            setBlocked(false);
+          }}>Check inventory</button>}
+        </form>
+      </section>}
+    </div>
+  </>;
+}

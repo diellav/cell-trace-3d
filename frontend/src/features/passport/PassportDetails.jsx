@@ -80,13 +80,15 @@ export function History({ data }) {
       entry.measuredPackVoltageV == null ? null : `${entry.measuredPackVoltageV} V`,
       entry.cycleCount == null ? null : `${entry.cycleCount} cycles`,
     ].filter(Boolean).join(' · ') })),
-    ...data.maintenance_history.map((entry) => ({ ...entry, title: 'Repair', description: `${entry.description} · ${entry.serviceCenter}` })),
+    ...data.maintenance_history.map((entry) => ({ ...entry, title: 'Repair',
+      description: [entry.description, entry.serviceCenter].filter(Boolean).join(' · ') })),
   ].sort((a, b) => b.date.localeCompare(a.date)) : [];
   return <section className="panel history">
     <header className="panel-header"><div><h2>Service history</h2><p>Inspections and repairs recorded in the passport.</p></div><Activity size={20} /></header>
     {rows.length ? <ol className="timeline">{rows.map((row) => <li key={row.id}>
       <span className="timeline-icon">{row.title === 'Repair' ? <Wrench size={17} /> : <ClipboardList size={17} />}</span>
-      <div><strong>{row.title} · {row.componentId}</strong><p>{row.description}</p></div>
+      <div><strong>{row.title} · {row.componentId}</strong><p>{row.description}</p>
+        {row.recordedBy && <p>Recorded by {row.recordedBy}</p>}</div>
       <time dateTime={row.date}>{row.date}</time>
     </li>)}</ol> : <p className="detail-body muted">No service events recorded yet.</p>}
   </section>;

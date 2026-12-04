@@ -1,20 +1,13 @@
 import { Cpu, Layers } from 'lucide-react';
 
-const schematic = [
-  ...Array.from({ length: 10 }, (_, index) => ({
-    id: `MOD-${String(index + 1).padStart(2, '0')}`, cellCount: 4,
-  })),
-  { id: 'BMS-01' },
-];
-
 export default function BatteryMap({ components, selected, onSelect }) {
-  const items = components ?? schematic;
+  const items = components ?? [];
   return <section className="panel map-panel" aria-labelledby="map-title">
     <header className="panel-header">
       <div><h2 id="map-title">Battery layout</h2><p>Select a component to see its details.</p></div>
       <span className="tag"><Layers size={15} /> 2D schematic</span>
     </header>
-    <div className="blueprint">
+    {items.length ? <div className="blueprint">
       <div className="pack" aria-label="Battery components">
         {items.map((item) => <button key={item.id} type="button" aria-pressed={selected === item.id}
           className={`module ${item.cellCount ? '' : 'controller'}`}
@@ -25,7 +18,7 @@ export default function BatteryMap({ components, selected, onSelect }) {
           <span>{item.id}</span>
         </button>)}
       </div>
-    </div>
+    </div> : <p className="detail-body muted">The layout is available after the passport loads.</p>}
     <div className="map-footer"><span>{components ? `${components.length} components` : 'Demo layout'}</span>
       <span><i className="selection-key" /> Selected component</span></div>
   </section>;

@@ -4,6 +4,8 @@ import { RegistryClient, requireTarId } from './registry/client.js';
 import { batteryId as demoBatteryId, buildPassports } from './registry/fixtures.js';
 import { passportResponse, savePassportSnapshot } from './passport-store.js';
 import { withTransaction } from './db.js';
+import { batteryModels, buildUnitPassport } from './battery-catalog.js';
+import { mountIssuerSession } from './issuer-session.js';
 
 class HttpError extends Error {
   constructor(status, code, message) {
@@ -91,27 +93,69 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
     }
   });
 
-  app.post('/api/v1/passports', async (req, res) => {
-    const id = text(req.body?.batteryId ?? demoBatteryId, 'batteryId', { max: 80 });
-    if (id !== demoBatteryId) throw new HttpError(400, 'unsupported_demo_battery', `This demo currently registers ${demoBatteryId}.`);
+  const requireRole = mountIssuerSession(app, pool);
+  const requireIssuer = requireRole('manufacturer');
+  const requireStaff = requireRole('manufacturer', 'inspector');
+  const requireReader = requireRole('reader');
+  app.get('/api/v1/battery-models', requireStaff, (_req, res) => res.json({ models: batteryModels }));
+
+  async function listPassports(_req, res, publicView = false) {
+    const { rows } = await pool.query(`
+      SELECT battery_id, model_id, serial_number, registration_status, registry_version
+      FROM passports WHERE NOT $1::boolean OR registration_status = 'registered'
+      ORDER BY created_at DESC, battery_id
+    `, [publicView]);
+    res.json({ batteries: rows.map((row) => ({
+      batteryId: row.battery_id, modelId: row.model_id, serialNumber: row.serial_number,
+      status: row.registration_status, version: row.registry_version,
+    })) });
+  }
+  app.get('/api/v1/passports', requireStaff, (req, res) => listPassports(req, res));
+  app.get('/api/v1/read/passports', requireReader, (req, res) => listPassports(req, res, true));
+
+  app.post('/api/v1/passports', requireIssuer, async (req, res) => {
     const profileId = requireTarId(profileTarId);
-    const { initial } = buildPassports(profileId);
+    const body = req.body ?? {};
+    const legacy = body.batteryId === demoBatteryId && body.modelId === undefined && body.serialNumber === undefined;
+    if (body.batteryId !== undefined && !legacy) {
+      throw new HttpError(400, 'invalid_request', 'CellTrace assigns the battery ID. Supply a model and serial number.');
+    }
+    const modelId = legacy ? 'CT-LMT-36-R1' : text(body.modelId, 'modelId', { max: 80 });
+    const model = batteryModels.find(({ id }) => id === modelId);
+    if (!model) throw new HttpError(400, 'unknown_model', 'Select a battery model from the catalog.');
+    const serial = legacy ? 'CT-DEMO-0001' : text(body.serialNumber, 'serialNumber', { max: 80 });
+    if (/[\u0000-\u001f\u007f]/u.test(serial)) {
+      throw new HttpError(400, 'invalid_request', 'The serial number cannot contain control characters.');
+    }
+    const serialScope = `${model.manufacturer}:${model.model}`.toLowerCase();
+    const id = legacy ? demoBatteryId : `CT-BAT-${randomUUID()}`;
+    const initial = legacy ? buildPassports(profileId).initial : buildUnitPassport(profileId, id, model, serial);
 
     try {
       await pool.query(`
-        INSERT INTO passports (battery_id, profile_tar_id, registration_status)
-        VALUES ($1, $2, 'registering')
-      `, [id, profileId]);
+        INSERT INTO passports (battery_id, profile_tar_id, registration_status, model_id, serial_number, serial_scope)
+        VALUES ($1, $2, 'registering', $3, $4, $5)
+      `, [id, profileId, modelId, serial, serialScope]);
     } catch (error) {
-      if (error.code === '23505') throw new HttpError(409, 'passport_exists', 'A passport record for this battery already exists. Read it or reconcile its registry status.');
+      if (error.code === '23505') {
+        const { rows } = await pool.query(`
+          SELECT battery_id FROM passports WHERE serial_scope = $1 AND upper(serial_number) = upper($2)
+        `, [serialScope, serial]);
+        const conflict = new HttpError(409, 'passport_exists', 'This model and serial already have a passport. Open the existing record.');
+        conflict.batteryId = rows[0]?.battery_id;
+        throw conflict;
+      }
       throw error;
     }
 
     let record;
     try {
-      record = await registry.create(initial);
-      const verification = await registry.verifyVersion(record, initial);
-      await withTransaction(pool, async (client) => savePassportSnapshot(client, record, verification));
+      await withTransaction(pool, async (client) => {
+        await lockRegistryWrites(client);
+        record = await registry.create(initial);
+        const verification = await registry.verifyVersion(record, initial);
+        await savePassportSnapshot(client, record, verification);
+      });
       const { rows } = await pool.query('SELECT * FROM passports WHERE battery_id = $1', [id]);
       return res.status(201).json({ passport: passportResponse(rows[0], true) });
     } catch (error) {
@@ -128,7 +172,7 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
     }
   });
 
-  app.get('/api/v1/passports/:batteryId', async (req, res) => {
+  async function loadPassport(req, res, publicView) {
     const id = text(req.params.batteryId, 'batteryId', { max: 80 });
     const result = await pool.query('SELECT * FROM passports WHERE battery_id = $1', [id]);
     if (!result.rowCount) throw new HttpError(404, 'passport_not_found', 'No CellTrace passport exists for that battery ID.');
@@ -137,20 +181,37 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
       throw new HttpError(409, 'registry_reconciliation_required', `Passport registration is ${row.registration_status}; no confirmed TAR ID is available yet.`);
     }
 
-    const current = await readRegistryPassport(registry, row.passport_tar_id);
+    const current = await readRegistryPassport(registry, row.passport_tar_id, id);
     const verification = await verifyRegistryPassport(registry, current);
     await withTransaction(pool, async (client) => savePassportSnapshot(client, current, verification));
     const latest = await pool.query('SELECT * FROM passports WHERE battery_id = $1', [id]);
-    res.json({ passport: passportResponse(latest.rows[0], true) });
-  });
+    const passport = passportResponse(latest.rows[0], true);
+    if (publicView) {
+      const { battery, technical_specifications, inspection_history, maintenance_history } = passport.data;
+      const { id, serialNumber, model, modelRevision, manufacturer, category, simulated } = battery;
+      const { chemistry, nominalVoltageV, capacityAh, energyWh } = technical_specifications;
+      passport.data = {
+        battery: { id, serialNumber, model, modelRevision, manufacturer, category, simulated },
+        technical_specifications: { chemistry, nominalVoltageV, capacityAh, energyWh },
+        inspection_history: inspection_history.map(({ id, date, componentId, result, stateOfHealthPercent, measuredPackVoltageV, cycleCount }) =>
+          ({ id, date, componentId, result, stateOfHealthPercent, measuredPackVoltageV, cycleCount })),
+        maintenance_history: maintenance_history.map(({ id, date, componentId }) =>
+          ({ id, date, componentId, description: 'Repair recorded' })),
+      };
+    }
+    res.json({ passport });
+  }
 
-  app.get('/api/v1/passports/:batteryId/verification', async (req, res) => {
+  app.get('/api/v1/passports/:batteryId', requireStaff, (req, res) => loadPassport(req, res, false));
+  app.get('/api/v1/read/passports/:batteryId', (req, res) => loadPassport(req, res, true));
+
+  async function verifyPassport(req, res) {
     const id = text(req.params.batteryId, 'batteryId', { max: 80 });
     const result = await pool.query('SELECT * FROM passports WHERE battery_id = $1', [id]);
     if (!result.rowCount) throw new HttpError(404, 'passport_not_found', 'No CellTrace passport exists for that battery ID.');
     const row = result.rows[0];
     if (!row.passport_tar_id) throw new HttpError(409, 'registry_reconciliation_required', `Passport registration is ${row.registration_status}; no confirmed TAR ID is available yet.`);
-    const record = await readRegistryPassport(registry, row.passport_tar_id);
+    const record = await readRegistryPassport(registry, row.passport_tar_id, id);
     const verification = await verifyRegistryPassport(registry, record);
     await withTransaction(pool, async (client) => savePassportSnapshot(client, record, verification));
     res.json({
@@ -161,9 +222,11 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
       verified: true,
       verification: 'Registry API version and raw payload checksum match.',
     });
-  });
+  }
+  app.get('/api/v1/passports/:batteryId/verification', requireStaff, verifyPassport);
+  app.get('/api/v1/read/passports/:batteryId/verification', verifyPassport);
 
-  app.post('/api/v1/passports/:batteryId/inspections', async (req, res) => {
+  app.post('/api/v1/passports/:batteryId/inspections', requireStaff, async (req, res) => {
     const id = text(req.params.batteryId, 'batteryId', { max: 80 });
     const componentId = text(req.body?.componentId, 'componentId', { max: 80 });
     const date = isoDate(req.body?.date);
@@ -180,7 +243,7 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
       const component = data.components.find((item) => item.id === componentId);
       if (!component) throw new HttpError(404, 'component_not_found', `Component ${componentId} is not part of this passport.`);
       const inspection = {
-        id: nextId('INSP', data.inspection_history), date, componentId,
+        id: nextId('INSP', data.inspection_history), date, componentId, recordedBy: req.user.username,
         ...(stateOfHealthPercent === undefined ? {} : { stateOfHealthPercent }),
         ...(measuredPackVoltageV === undefined ? {} : { measuredPackVoltageV }),
         ...(cycleCount === undefined ? {} : { cycleCount }), result: inspectionResult,
@@ -202,7 +265,7 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
       ...(updatedRecord.action.defect ? { defect: updatedRecord.action.defect } : {}) });
   });
 
-  app.post('/api/v1/passports/:batteryId/repairs', async (req, res) => {
+  app.post('/api/v1/passports/:batteryId/repairs', requireStaff, async (req, res) => {
     const id = text(req.params.batteryId, 'batteryId', { max: 80 });
     const defectId = text(req.body?.defectId, 'defectId', { max: 80 });
     const date = isoDate(req.body?.date);
@@ -215,7 +278,7 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
       if (defect.status === 'resolved') throw new HttpError(409, 'defect_already_resolved', 'This defect already has a completed repair.');
       const repair = {
         id: nextId('REP', data.maintenance_history), date, componentId: defect.componentId,
-        defectId, serviceCenter, description,
+        defectId, serviceCenter, description, recordedBy: req.user.username,
       };
       data.maintenance_history.push(repair);
       defect.status = 'resolved';
@@ -239,6 +302,7 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
         code: error.code ?? 'internal_error',
         message: status >= 500 && !(error instanceof HttpError) ? 'An unexpected server error occurred.' : error.message,
         requestId: req.requestId,
+        ...(error.batteryId ? { batteryId: error.batteryId } : {}),
       },
     });
   });
@@ -247,14 +311,14 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
 
 async function updatePassport(pool, registry, battery, mutate) {
   return withTransaction(pool, async (client) => {
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [battery]);
+    await lockRegistryWrites(client);
     const local = await client.query('SELECT * FROM passports WHERE battery_id = $1 FOR UPDATE', [battery]);
     if (!local.rowCount) throw new HttpError(404, 'passport_not_found', 'Register the battery passport before adding service history.');
     if (!local.rows[0].passport_tar_id) {
       throw new HttpError(409, 'registry_reconciliation_required', 'Passport registration is not confirmed in the Registry.');
     }
 
-    const current = await readRegistryPassport(registry, local.rows[0].passport_tar_id);
+    const current = await readRegistryPassport(registry, local.rows[0].passport_tar_id, battery);
     await verifyRegistryPassport(registry, current);
     const data = structuredClone(current.data);
     const action = await mutate(data);
@@ -275,10 +339,18 @@ async function updatePassport(pool, registry, battery, mutate) {
   });
 }
 
-async function readRegistryPassport(registry, id) {
+async function lockRegistryWrites(client) {
+  // The local Compellio registry shares its storage index and Anvil signer across units.
+  await client.query("SELECT pg_advisory_xact_lock(hashtext('celltrace-registry-writes'))");
+}
+
+async function readRegistryPassport(registry, id, batteryId) {
   try {
     const record = await registry.get(id);
     requirePassportShape(record.data);
+    if (record.id !== id || record.data.battery.id !== batteryId) {
+      throw new Error('The Registry returned a different passport identity.');
+    }
     return record;
   } catch (error) {
     console.error(`Registry passport read failed: ${error.message}`);
