@@ -2,7 +2,7 @@
 
 CellTrace is a digital battery passport demo for the BlockJump hackathon. This phase provides an Express API backed by PostgreSQL and the Compellio Registry API. It registers the simulated `CT-BAT-001` passport, records inspections and repairs as new versions of the same TAR, and verifies the version and raw-payload checksum returned by the Registry.
 
-The current demo covers the backend and Registry flow. The React interface and Three.js explorer are the next phase; no frontend is included yet. All battery measurements and service events in the demo are simulated.
+The React interface in `frontend/` runs the passport workflow against the CellTrace API and includes a clickable 2D battery schematic. All battery measurements and service events in the demo are simulated.
 
 ## Start the demo with Docker Compose
 
@@ -34,6 +34,24 @@ Invoke-RestMethod http://127.0.0.1:3000/health/ready
 The API applies numbered SQL migrations on startup. PostgreSQL stays on the private Compose network; CellTrace is published on loopback only. The local database password in `.env.example` is for development; change it before exposing any service beyond this machine. The Anvil signer and Registry configuration stay in `.env`, which Git ignores. The local Registry API does not require an API key.
 
 ## Try the API flow
+
+### Run the frontend
+
+With the API ready on port 3000, use Node.js 22.12 or newer and run the following from the CellTrace repository:
+
+```powershell
+Set-Location frontend
+npm ci
+npm run dev
+```
+
+Open `http://127.0.0.1:5173`. Vite proxies `/api` to `http://127.0.0.1:3000`. If you changed `API_PORT`, set the Vite process environment variable `CELLTRACE_API_TARGET` to match before running Vite. The frontend requires no keys or database access.
+
+Use **Register demo battery** on a fresh database. Select **MOD-02**, add an inspection with a defect, record a repair and verify the passport. A previously registered passport opens directly.
+
+`npm run build` creates `frontend/dist/`. From `frontend/`, `npm run preview` serves that build with the same API proxy. For another static host, route `/api` to the CellTrace API on the same origin.
+
+### Run the flow from PowerShell
 
 Register the demo passport. Repeating the request returns `409` rather than silently creating a second TAR.
 

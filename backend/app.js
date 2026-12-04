@@ -172,6 +172,9 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
     const cycleCount = number(req.body?.cycleCount, 'cycleCount', { min: 0, max: 1000000 });
     const inspectionResult = text(req.body?.result, 'result', { max: 80 });
     const defectDescription = text(req.body?.defectDescription, 'defectDescription', { required: false, max: 1000 });
+    if (inspectionResult.toLowerCase() === 'passed' && defectDescription) {
+      throw new HttpError(400, 'invalid_request', 'Choose Service required to record a new defect.');
+    }
 
     const updatedRecord = await updatePassport(pool, registry, id, async (data) => {
       const component = data.components.find((item) => item.id === componentId);
@@ -217,7 +220,9 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
       data.maintenance_history.push(repair);
       defect.status = 'resolved';
       const component = data.components.find((item) => item.id === defect.componentId);
-      component.status = 'repaired';
+      const remainingDefect = data.defect_records.some((item) =>
+        item.componentId === component.id && item.status === 'open');
+      component.status = remainingDefect ? 'needs-service' : 'repaired';
       data.lifecycle_events.push({ id: nextId('EVT', data.lifecycle_events), status: 'repaired', date });
       return { repair, defect };
     });
