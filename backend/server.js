@@ -4,6 +4,7 @@ import { RegistryClient, requireTarId } from './registry/client.js';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { configureDemoUsers } from './users.js';
+import { seedCatalog } from './catalog-store.js';
 
 const pool = createPool();
 const profileTarId = requireTarId(process.env.DCAP_PROFILE_TAR_ID);
@@ -23,6 +24,7 @@ if (migrationExitCode !== 0) {
 }
 
 await configureDemoUsers(pool);
+await seedCatalog(pool);
 const app = createApp({ pool, registry, profileTarId });
 const port = Number(process.env.PORT || 3000);
 const server = app.listen(port, '0.0.0.0', () => console.log(`CellTrace API listening on port ${port}.`));

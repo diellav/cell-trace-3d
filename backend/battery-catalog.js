@@ -1,4 +1,5 @@
-const manufacturer = 'CellTrace Demo Manufacturer';
+export const pilotManufacturer = 'CellTrace Demo Manufacturer';
+const manufacturer = pilotManufacturer;
 
 export const batteryModels = [
   {
@@ -27,13 +28,13 @@ export function buildUnitPassport(profileTarId, batteryId, model, serialNumber) 
       category: model.category, simulated: true,
     },
     technical_specifications: { ...model.specifications },
-    components: [
+    components: model.layout ? [
       ...Array.from({ length: model.layout.groups }, (_, index) => ({
         id: `MOD-${String(index + 1).padStart(2, '0')}`, type: 'parallel-cell-group',
         position: index + 1, cellCount: model.layout.cellsPerGroup, status: 'normal',
       })),
       { id: 'BMS-01', type: 'battery-management-system', status: 'normal' },
-    ],
+    ] : [{ id: 'PACK-01', type: 'battery-pack', status: 'normal' }],
     inspection_history: [],
     defect_records: [],
     maintenance_history: [],

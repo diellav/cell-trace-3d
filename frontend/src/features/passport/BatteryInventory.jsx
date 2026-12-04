@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { BatteryCharging, Search } from 'lucide-react';
 import { passportApi } from '../../api/passports.js';
+import CatalogImport from './CatalogImport.jsx';
 
 export default function BatteryInventory({ batteries, models, loading, error, onOpen, onRegistered, onRefresh, role }) {
   const canRegister = role === 'manufacturer';
@@ -60,7 +61,7 @@ export default function BatteryInventory({ batteries, models, loading, error, on
             })}</ul> : <p className="inventory-note">{query ? 'No batteries match your search.' : 'No batteries registered yet.'}</p>}
         </div>
       </section>
-      {canRegister && <section className="panel">
+      {canRegister && <div className="side-column"><section className="panel">
         <header className="panel-header"><div><h2>Register battery</h2><p>Use the model code and serial on the unit label.</p></div><BatteryCharging size={20} /></header>
         <form className="detail-body registration-form" onSubmit={register}>
           <fieldset disabled={busy || blocked || loading || !models.length}>
@@ -72,7 +73,7 @@ export default function BatteryInventory({ batteries, models, loading, error, on
               {models.map((entry) => <option key={entry.id} value={entry.id}>{entry.model} · {entry.revision} · {entry.deviceType}</option>)}
             </select></label>
             {model && <div className="model-summary">
-              <span>{model.specifications.nominalVoltageV} V · {model.specifications.capacityAh} Ah · {model.specifications.configuration}</span>
+              <span>{model.specifications.nominalVoltageV} V · {model.specifications.capacityAh} Ah · {model.specifications.configuration ?? 'Pack-level view'}</span>
             </div>}
             <label>Serial number<input name="serialNumber" required maxLength={80} value={serialNumber}
               onChange={(event) => { setSerialNumber(event.target.value); setExisting(''); setFormError(''); }} /></label>
@@ -91,7 +92,7 @@ export default function BatteryInventory({ batteries, models, loading, error, on
             setBlocked(false);
           }}>Check inventory</button>}
         </form>
-      </section>}
+      </section><CatalogImport onImported={onRefresh} /></div>}
     </div>
   </>;
 }

@@ -36,6 +36,7 @@ async function request(path, body) {
 export const passportApi = {
   list: () => request(collection),
   models: () => request('/api/v1/battery-models'),
+  importModels: (csv, preview) => request('/api/v1/battery-models/import', { csv, preview }),
   read: (id) => request(passportPath(id)),
   register: (payload) => request(collection, payload),
   inspect: (id, payload) => request(`${passportPath(id)}/inspections`, payload),

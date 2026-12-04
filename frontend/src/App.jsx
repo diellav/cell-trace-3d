@@ -112,6 +112,8 @@ function PassportWorkspace({ batteryId, view }) {
   const readerUrl = new URL(window.location.pathname, window.location.origin);
   readerUrl.searchParams.set('view', 'reader');
   readerUrl.searchParams.set('battery', batteryId);
+  readerUrl.searchParams.set('from', 'workspace');
+  readerUrl.searchParams.set('section', view.id);
   const componentDetails = <ComponentDetails data={data} selected={selected} disabled={unavailable || Boolean(busy)}
     onInspect={() => setForm('inspect')} onRepair={() => setForm('repair')} />;
 
@@ -125,7 +127,7 @@ function PassportWorkspace({ batteryId, view }) {
   return <>
       <header className="topbar"><span>{view.title}</span>
         <div className="workspace-actions">
-          {passport && <a className="button primary" href={readerUrl.href} target="_blank" rel="noopener">Open reader view</a>}
+          {passport && <a className="button primary" href={readerUrl.href}>Open reader view</a>}
           <button className="button secondary" onClick={() => void reload()} disabled={Boolean(busy)}>
             <RefreshCw size={16} /> {busy === 'reload' ? 'Loading…' : 'Reload'}
           </button>
@@ -159,7 +161,7 @@ function PassportWorkspace({ batteryId, view }) {
                 {data.battery.modelRevision && <><dt>Model revision</dt><dd>{data.battery.modelRevision}</dd></>}
                 <dt>Category</dt><dd>{data.battery.category}</dd>
                 <dt>Chemistry</dt><dd>{data.technical_specifications.chemistry}</dd>
-                <dt>Configuration</dt><dd>{data.technical_specifications.configuration}</dd>
+                <dt>Configuration</dt><dd>{data.technical_specifications.configuration ?? 'Not documented'}</dd>
                 {data.battery.manufacturingDate && <><dt>Manufactured</dt><dd>{data.battery.manufacturingDate}</dd></>}
               </dl>
             </section>}

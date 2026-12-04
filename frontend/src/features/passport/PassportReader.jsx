@@ -6,13 +6,19 @@ import { readerApi } from '../../api/passports.js';
 export default function PassportReader({ batteryId }) {
   const { passport, verification, state, busy, error, notice, reconcile, reload, perform } = usePassport(batteryId, readerApi);
   const data = passport?.data;
-  const fromInventory = new URLSearchParams(window.location.search).get('from') === 'inventory';
+  const params = new URLSearchParams(window.location.search);
+  const from = params.get('from');
+  const section = params.get('section');
+  const returnUrl = new URL(window.location.pathname, window.location.origin);
+  returnUrl.searchParams.set('battery', batteryId);
+  returnUrl.hash = ['passport', 'history', 'registry'].includes(section) ? section : 'passport';
 
   return <main className="reader">
     <header className="topbar">
       <span className="reader-brand"><BatteryCharging size={21} /> CellTrace 3D</span>
       <div className="workspace-actions">
-        {fromInventory && <a className="button secondary" href="./#batteries">Back to batteries</a>}
+        {from === 'inventory' && <a className="button secondary" href="./#batteries">Back to batteries</a>}
+        {from === 'workspace' && <a className="button secondary" href={returnUrl.href}>Back to workspace</a>}
         <button className="button secondary" disabled={Boolean(busy)} onClick={() => void reload()}>
           <RefreshCw size={16} /> Reload
         </button>

@@ -10,7 +10,7 @@ The pilot models a light-mobility battery manufacturer issuing passports for its
 
 Demo sequence: sign in as the pilot manufacturer, register a battery, record an inspection or repair, then select **Open reader view** and **Verify passport**. The issuer account is required for inventory, registration and service updates. Anyone with the unit's reader link can see its shared identity, specifications, service summary and registry status. The reader API excludes internal notes and defect details. The localhost link works on the machine running the demo.
 
-Configure local demo passwords in the ignored `.env` before starting the API. The startup process creates or refreshes these accounts in PostgreSQL and stores salted password hashes.
+Run `npm run demo:accounts` before starting the API. It fills any missing local passwords in the ignored `.env` and creates `.celltrace/demo-accounts.md`. Each developer can run it to get the same usernames with unique local passwords. Startup seeds or refreshes these PostgreSQL accounts with salted password hashes. Use a secure team channel only if everyone connects to the same running instance and needs its credentials.
 
 | Account | Configuration | Access |
 | --- | --- | --- |
@@ -37,6 +37,7 @@ For a new local demo chain, set `DCAP_SIGNER_PRIVATE_KEY` in `.env` to the first
 ```powershell
 docker compose up -d registry-api
 npm run registry:profiles
+npm run demo:accounts
 ```
 
 The command prints `DCAP_ROOT_TAR_ID` and `DCAP_PROFILE_TAR_ID`. Copy both values into `.env`. The profile setup command creates them if they are blank, or verifies the configured records if IDs are present. The Registry API is available at `http://127.0.0.1:6061/swagger/index.html`.
@@ -66,6 +67,8 @@ npm run dev
 Open `http://127.0.0.1:5173`. Vite proxies `/api` to `http://127.0.0.1:3000`. If you changed `API_PORT`, set the Vite process environment variable `CELLTRACE_API_TARGET` to match before running Vite. The frontend requires no keys or database access.
 
 Sign in with the issuer credentials from your local `.env`. Open **Batteries** to search for an existing serial or choose a model and register a new unit with its label serial. Models provide the specifications and schematic. Every registered unit has its own CellTrace ID, TAR and service history. Serial matching ignores letter case within the manufacturer and model family. The catalog contains two simulated light-mobility models.
+
+Manufacturers can expand the PostgreSQL catalog from **Import model catalog**. Download the CSV template, fill in the model revision, rated data and source, then preview and import. Leave both layout columns blank if the internal layout is unknown. Those units get a pack-level schematic. Imports skip identical revisions and reject conflicting changes to a model revision. Add a new revision to publish updated specifications. Previously registered passports retain the specifications recorded at registration.
 
 Open the unit, select **MOD-02**, add a service-required inspection with a defect, record a repair and verify the passport. Existing demo records remain available in the inventory.
 

@@ -4,7 +4,8 @@ import { RegistryClient, requireTarId } from './registry/client.js';
 import { batteryId as demoBatteryId, buildPassports } from './registry/fixtures.js';
 import { passportResponse, savePassportSnapshot } from './passport-store.js';
 import { withTransaction } from './db.js';
-import { batteryModels, buildUnitPassport } from './battery-catalog.js';
+import { buildUnitPassport } from './battery-catalog.js';
+import { findModel, importModels, listModels } from './catalog-store.js';
 import { mountIssuerSession } from './issuer-session.js';
 
 class HttpError extends Error {
@@ -97,7 +98,11 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
   const requireIssuer = requireRole('manufacturer');
   const requireStaff = requireRole('manufacturer', 'inspector');
   const requireReader = requireRole('reader');
-  app.get('/api/v1/battery-models', requireStaff, (_req, res) => res.json({ models: batteryModels }));
+  app.get('/api/v1/battery-models', requireStaff, async (_req, res) => res.json({ models: await listModels(pool) }));
+  app.post('/api/v1/battery-models/import', requireIssuer, async (req, res) => {
+    if (typeof req.body?.preview !== 'boolean') throw new HttpError(400, 'invalid_request', 'Specify whether to preview the import.');
+    res.json({ models: await importModels(pool, req.body.csv, req.body.preview) });
+  });
 
   async function listPassports(_req, res, publicView = false) {
     const { rows } = await pool.query(`
@@ -121,7 +126,7 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
       throw new HttpError(400, 'invalid_request', 'CellTrace assigns the battery ID. Supply a model and serial number.');
     }
     const modelId = legacy ? 'CT-LMT-36-R1' : text(body.modelId, 'modelId', { max: 80 });
-    const model = batteryModels.find(({ id }) => id === modelId);
+    const model = await findModel(pool, modelId);
     if (!model) throw new HttpError(400, 'unknown_model', 'Select a battery model from the catalog.');
     const serial = legacy ? 'CT-DEMO-0001' : text(body.serialNumber, 'serialNumber', { max: 80 });
     if (/[\u0000-\u001f\u007f]/u.test(serial)) {
