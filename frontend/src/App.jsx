@@ -5,6 +5,7 @@ import BatteryInventory from './features/passport/BatteryInventory.jsx';
 import BatteryMap from './features/passport/BatteryMap.jsx';
 import { ComponentDetails, History, PassportMetrics, RegistryDetails } from './features/passport/PassportDetails.jsx';
 import ServiceForm from './features/passport/ServiceForm.jsx';
+import CorrectionForm from './features/passport/CorrectionForm.jsx';
 import { usePassport } from './features/passport/usePassport.js';
 import PassportReader from './features/passport/PassportReader.jsx';
 import ManufacturerAccess from './features/passport/ManufacturerAccess.jsx';
@@ -115,6 +116,7 @@ function PassportWorkspace({ batteryId, view }) {
   readerUrl.searchParams.set('from', 'workspace');
   readerUrl.searchParams.set('section', view.id);
   const componentDetails = <ComponentDetails data={data} selected={selected} disabled={unavailable || Boolean(busy)}
+    onCorrect={(defect) => setForm({ action: 'correctDefect', defect })}
     onInspect={() => setForm('inspect')} onRepair={() => setForm('repair')} />;
 
   async function save(action, payload) {
@@ -163,12 +165,13 @@ function PassportWorkspace({ batteryId, view }) {
                 <dt>Chemistry</dt><dd>{data.technical_specifications.chemistry}</dd>
                 <dt>Configuration</dt><dd>{data.technical_specifications.configuration ?? 'Not documented'}</dd>
                 {data.battery.manufacturingDate && <><dt>Manufactured</dt><dd>{data.battery.manufacturingDate}</dd></>}
+                {data.battery.manufacturingYear && <><dt>Manufacturing year</dt><dd>{data.battery.manufacturingYear}</dd></>}
               </dl>
             </section>}
           </div>
         </div></>}
         {view.id === 'history' && <div className="workspace-grid">
-          <History data={data} />
+          <History data={data} onCorrect={(defect) => setForm({ action: 'correctDefect', defect })} />
           <div className="side-column">
             {data && <section className="panel detail-body"><label>Component
               <select value={selected} onChange={(event) => setSelected(event.target.value)}>
@@ -183,7 +186,9 @@ function PassportWorkspace({ batteryId, view }) {
             onVerify={() => void perform('verify')} />
         </div>}
       </div>
-    {form && passport && <ServiceForm action={form} passport={passport} selected={selected}
+    {typeof form === 'string' && passport && <ServiceForm action={form} passport={passport} selected={selected}
       busy={busy} error={error} reconcile={reconcile} onClose={() => setForm(null)} onSubmit={save} />}
+    {form !== null && typeof form === 'object' && passport && <CorrectionForm defect={form.defect} busy={busy} error={error}
+      onClose={() => setForm(null)} onSubmit={save} />}
   </>;
 }

@@ -66,7 +66,7 @@ npm run dev
 
 Open `http://127.0.0.1:5173`. Vite proxies `/api` to `http://127.0.0.1:3000`. If you changed `API_PORT`, set the Vite process environment variable `CELLTRACE_API_TARGET` to match before running Vite. The frontend requires no keys or database access.
 
-Sign in with the issuer credentials from your local `.env`. Open **Batteries** to search for an existing serial or choose a model and register a new unit with its label serial. Models provide the specifications and schematic. Every registered unit has its own CellTrace ID, TAR and service history. Serial matching ignores letter case within the manufacturer and model family. The catalog contains two simulated light-mobility models.
+Sign in with the issuer credentials from your local `.env`. Open **Batteries** to search for an existing serial or choose a model and register a new unit with its label serial and manufacturing year. Models provide the specifications and schematic. Every registered unit has its own CellTrace ID, TAR and service history. Serial matching ignores letter case within the manufacturer and model family. The catalog contains two simulated light-mobility models.
 
 Manufacturers can expand the PostgreSQL catalog from **Import model catalog**. Download the CSV template, fill in the model revision, rated data and source, then preview and import. Leave both layout columns blank if the internal layout is unknown. Those units get a pack-level schematic. Imports skip identical revisions and reject conflicting changes to a model revision. Add a new revision to publish updated specifications. Previously registered passports retain the specifications recorded at registration.
 

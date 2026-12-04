@@ -22,7 +22,7 @@ export function PassportMetrics({ data }) {
   </section>;
 }
 
-export function ComponentDetails({ data, selected, onInspect, onRepair, disabled }) {
+export function ComponentDetails({ data, selected, onInspect, onRepair, onCorrect, disabled }) {
   const component = data?.components.find(({ id }) => id === selected);
   const defects = data?.defect_records.filter(({ componentId }) => componentId === selected) ?? [];
   const inspections = data?.inspection_history.filter((item) => item.componentId === selected) ?? [];
@@ -42,6 +42,10 @@ export function ComponentDetails({ data, selected, onInspect, onRepair, disabled
         {defects.map((defect) => <div className="defect" key={defect.id}>
           <div><strong>{defect.id}</strong><Status value={defect.status} /></div>
           <p>{defect.description}</p>
+          <p className="muted">Location: {defect.locationType === 'component' ? defect.componentId : defect.locationLabel || (defect.locationType === 'pack' ? 'Battery pack' : defect.locationType || 'Unknown')}</p>
+          {(defect.evidence ?? []).map((item, index) => <p key={index} className="muted">Evidence: {item.description}{item.uri && <> · <a href={item.uri} target="_blank" rel="noreferrer">Open reference</a></>}</p>)}
+          {defect.correction && <p className="muted">Corrected by {defect.correction.correctedBy} on {defect.correction.date}: {defect.correction.reason}</p>}
+          {defect.status === 'open' && <button className="button secondary" disabled={disabled} onClick={() => onCorrect(defect)}>Correct record</button>}
         </div>)}
         <div className="detail-actions">
           <button className="button primary" disabled={disabled} onClick={onInspect}><ClipboardList size={17} /> Add inspection</button>
@@ -73,7 +77,8 @@ export function RegistryDetails({ passport, verification, disabled, busy, onVeri
   </section>;
 }
 
-export function History({ data }) {
+export function History({ data, onCorrect }) {
+  const defects = data?.defect_records ?? [];
   const rows = data ? [
     ...data.inspection_history.map((entry) => ({ ...entry, title: 'Inspection', description: [
       entry.result.replaceAll('-', ' '), entry.stateOfHealthPercent == null ? null : `${entry.stateOfHealthPercent}% SoH`,
@@ -82,13 +87,24 @@ export function History({ data }) {
     ].filter(Boolean).join(' · ') })),
     ...data.maintenance_history.map((entry) => ({ ...entry, title: 'Repair',
       description: [entry.description, entry.serviceCenter].filter(Boolean).join(' · ') })),
+    ...defects.map((entry) => ({ ...entry, date: data.inspection_history.find(({ id }) => id === entry.inspectionId)?.date ?? '',
+      title: entry.status === 'entered-in-error' ? 'Defect entered in error' : 'Defect recorded',
+      description: `${entry.description || `Defect ${entry.id}`} · ${entry.locationType === 'component' || (!entry.locationType && entry.componentId)
+        ? entry.componentId : entry.locationLabel || entry.locationType || 'Unknown location'}` })),
+    ...defects.filter(({ correction }) => correction).map((entry) => ({
+      id: `${entry.id}-correction`, date: entry.correction.date.slice(0, 10),
+      locationType: entry.locationType, componentId: entry.componentId,
+      recordedBy: entry.correction.correctedBy, title: 'Defect record corrected',
+      description: `${entry.id} · ${entry.correction.reason}`,
+    })),
   ].sort((a, b) => b.date.localeCompare(a.date)) : [];
   return <section className="panel history">
     <header className="panel-header"><div><h2>Service history</h2><p>Inspections and repairs recorded in the passport.</p></div><Activity size={20} /></header>
     {rows.length ? <ol className="timeline">{rows.map((row) => <li key={row.id}>
       <span className="timeline-icon">{row.title === 'Repair' ? <Wrench size={17} /> : <ClipboardList size={17} />}</span>
-      <div><strong>{row.title} · {row.componentId}</strong><p>{row.description}</p>
-        {row.recordedBy && <p>Recorded by {row.recordedBy}</p>}</div>
+      <div><strong>{row.title}{row.componentId ? ` · ${row.componentId}` : ''}</strong><p>{row.description}</p>
+        {row.recordedBy && <p>Recorded by {row.recordedBy}</p>}
+        {row.title === 'Defect recorded' && onCorrect && <button className="button secondary" onClick={() => onCorrect(row)}>Correct record</button>}</div>
       <time dateTime={row.date}>{row.date}</time>
     </li>)}</ol> : <p className="detail-body muted">No service events recorded yet.</p>}
   </section>;

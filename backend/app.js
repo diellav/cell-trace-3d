@@ -7,6 +7,8 @@ import { withTransaction } from './db.js';
 import { buildUnitPassport } from './battery-catalog.js';
 import { findModel, importModels, listModels } from './catalog-store.js';
 import { mountIssuerSession } from './issuer-session.js';
+import { isIntegerInRange, isIsoDate, isSupportedServiceDate, isOnOrAfterDate, isValidDefectDescription,
+  isValidInspectionResult, isValidManufacturingYear } from './input-validation.js';
 
 class HttpError extends Error {
   constructor(status, code, message) {
@@ -27,29 +29,58 @@ const text = (value, field, { required = true, max = 240 } = {}) => {
   return value.trim();
 };
 
-const number = (value, field, { required = false, min = 0, max = Number.MAX_SAFE_INTEGER } = {}) => {
+const number = (value, field, { required = false, min = 0, max = Number.MAX_SAFE_INTEGER, integer = false } = {}) => {
   if (value === undefined || value === null) {
     if (!required) return undefined;
     throw new HttpError(400, 'invalid_request', `${field} is required.`);
   }
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
-    throw new HttpError(400, 'invalid_request', `${field} must be a number between ${min} and ${max}.`);
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max || (integer && !isIntegerInRange(value, min, max))) {
+    throw new HttpError(400, 'invalid_request', `${field} must be ${integer ? 'an integer' : 'a number'} between ${min} and ${max}.`);
   }
   return value;
 };
 
 function isoDate(value, field = 'date') {
   const date = text(value, field, { max: 10 });
-  const parsed = new Date(`${date}T00:00:00.000Z`);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
+  if (!isIsoDate(date)) {
     throw new HttpError(400, 'invalid_request', `${field} must be a real date in YYYY-MM-DD format.`);
   }
+  if (!isSupportedServiceDate(date)) throw new HttpError(400, 'invalid_request', `${field} must be from 1990 through today and cannot be in the future.`);
   return date;
 }
 
 function nextId(prefix, rows) {
   const next = rows.length + 1;
   return `${prefix}-${String(next).padStart(2, '0')}`;
+}
+
+function location(body, components) {
+  const type = body.locationType ?? (body.componentId ? 'component' : 'unknown');
+  if (!['component', 'area', 'pack', 'unknown'].includes(type)) {
+    throw new HttpError(400, 'invalid_request', 'locationType must be component, area, pack, or unknown.');
+  }
+  const componentId = type === 'component' ? text(body.componentId, 'componentId', { max: 80 }) : undefined;
+  if (componentId && !components.some((item) => item.id === componentId)) {
+    throw new HttpError(404, 'component_not_found', `Component ${componentId} is not part of this passport.`);
+  }
+  const locationLabel = type === 'area' ? text(body.locationLabel, 'locationLabel', { max: 120 })
+    : type === 'pack' ? text(body.locationLabel ?? 'Battery pack', 'locationLabel', { max: 120 }) : undefined;
+  return { locationType: type, ...(componentId ? { componentId } : {}), ...(locationLabel ? { locationLabel } : {}) };
+}
+
+function evidenceItems(value) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 10) throw new HttpError(400, 'invalid_request', 'evidence must be an array with at most 10 items.');
+  return value.map((item, index) => {
+    if (!item || !['note', 'reference'].includes(item.kind)) throw new HttpError(400, 'invalid_request', `evidence[${index}].kind must be note or reference.`);
+    const description = text(item.description, `evidence[${index}].description`, { max: 500 });
+    if (item.kind === 'note') return { kind: 'note', description };
+    const uri = text(item.uri, `evidence[${index}].uri`, { max: 1000 });
+    let parsed;
+    try { parsed = new URL(uri); } catch { throw new HttpError(400, 'invalid_request', `evidence[${index}].uri must be an HTTP(S) URL.`); }
+    if (!['http:', 'https:'].includes(parsed.protocol)) throw new HttpError(400, 'invalid_request', `evidence[${index}].uri must be an HTTP(S) URL.`);
+    return { kind: 'reference', description, uri: parsed.toString() };
+  });
 }
 
 function requirePassportShape(data) {
@@ -129,18 +160,22 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
     const model = await findModel(pool, modelId);
     if (!model) throw new HttpError(400, 'unknown_model', 'Select a battery model from the catalog.');
     const serial = legacy ? 'CT-DEMO-0001' : text(body.serialNumber, 'serialNumber', { max: 80 });
+    const manufacturingYear = legacy ? undefined : number(body.manufacturingYear, 'manufacturingYear', { required: true, min: 1990, max: new Date().getUTCFullYear(), integer: true });
+    if (!legacy && !isValidManufacturingYear(manufacturingYear)) {
+      throw new HttpError(400, 'invalid_request', 'manufacturingYear must be a whole year from 1990 through the current year.');
+    }
     if (/[\u0000-\u001f\u007f]/u.test(serial)) {
       throw new HttpError(400, 'invalid_request', 'The serial number cannot contain control characters.');
     }
     const serialScope = `${model.manufacturer}:${model.model}`.toLowerCase();
     const id = legacy ? demoBatteryId : `CT-BAT-${randomUUID()}`;
-    const initial = legacy ? buildPassports(profileId).initial : buildUnitPassport(profileId, id, model, serial);
+    const initial = legacy ? buildPassports(profileId).initial : buildUnitPassport(profileId, id, model, serial, manufacturingYear);
 
     try {
       await pool.query(`
-        INSERT INTO passports (battery_id, profile_tar_id, registration_status, model_id, serial_number, serial_scope)
-        VALUES ($1, $2, 'registering', $3, $4, $5)
-      `, [id, profileId, modelId, serial, serialScope]);
+        INSERT INTO passports (battery_id, profile_tar_id, registration_status, model_id, serial_number, serial_scope, manufacturing_year)
+        VALUES ($1, $2, 'registering', $3, $4, $5, $6)
+      `, [id, profileId, modelId, serial, serialScope, manufacturingYear ?? null]);
     } catch (error) {
       if (error.code === '23505') {
         const { rows } = await pool.query(`
@@ -192,16 +227,20 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
     const latest = await pool.query('SELECT * FROM passports WHERE battery_id = $1', [id]);
     const passport = passportResponse(latest.rows[0], true);
     if (publicView) {
-      const { battery, technical_specifications, inspection_history, maintenance_history } = passport.data;
-      const { id, serialNumber, model, modelRevision, manufacturer, category, simulated } = battery;
+      const { battery, technical_specifications, inspection_history, maintenance_history, defect_records } = passport.data;
+      const { id, serialNumber, model, modelRevision, manufacturer, category, simulated, manufacturingYear } = battery;
       const { chemistry, nominalVoltageV, capacityAh, energyWh } = technical_specifications;
       passport.data = {
-        battery: { id, serialNumber, model, modelRevision, manufacturer, category, simulated },
+        battery: { id, serialNumber, model, modelRevision, manufacturer, category, simulated, manufacturingYear },
         technical_specifications: { chemistry, nominalVoltageV, capacityAh, energyWh },
-        inspection_history: inspection_history.map(({ id, date, componentId, result, stateOfHealthPercent, measuredPackVoltageV, cycleCount }) =>
-          ({ id, date, componentId, result, stateOfHealthPercent, measuredPackVoltageV, cycleCount })),
+        inspection_history: inspection_history.map(({ id, date, componentId, locationType, locationLabel, evidence, result, stateOfHealthPercent, measuredPackVoltageV, cycleCount }) =>
+          ({ id, date, ...(componentId ? { componentId } : {}), locationType, locationLabel, evidence, result, stateOfHealthPercent, measuredPackVoltageV, cycleCount })),
         maintenance_history: maintenance_history.map(({ id, date, componentId }) =>
           ({ id, date, componentId, description: 'Repair recorded' })),
+        defect_records: defect_records.map(({ id, inspectionId, componentId, status, locationType, locationLabel }) => ({
+          id, inspectionId, ...(componentId ? { componentId } : {}), status,
+          locationType: locationType ?? (componentId ? 'component' : 'unknown'), locationLabel,
+        })),
       };
     }
     res.json({ passport });
@@ -233,22 +272,32 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
 
   app.post('/api/v1/passports/:batteryId/inspections', requireStaff, async (req, res) => {
     const id = text(req.params.batteryId, 'batteryId', { max: 80 });
-    const componentId = text(req.body?.componentId, 'componentId', { max: 80 });
     const date = isoDate(req.body?.date);
     const stateOfHealthPercent = number(req.body?.stateOfHealthPercent, 'stateOfHealthPercent', { min: 0, max: 100 });
     const measuredPackVoltageV = number(req.body?.measuredPackVoltageV, 'measuredPackVoltageV', { min: 0, max: 1000 });
-    const cycleCount = number(req.body?.cycleCount, 'cycleCount', { min: 0, max: 1000000 });
+    const cycleCount = number(req.body?.cycleCount, 'cycleCount', { min: 0, max: 1000000, integer: true });
     const inspectionResult = text(req.body?.result, 'result', { max: 80 });
     const defectDescription = text(req.body?.defectDescription, 'defectDescription', { required: false, max: 1000 });
+    const evidence = evidenceItems(req.body?.evidence);
+    if (!isValidInspectionResult(inspectionResult)) {
+      throw new HttpError(400, 'invalid_request', 'result must be passed or service-required.');
+    }
+    if (!isValidDefectDescription(inspectionResult, defectDescription)) {
+      throw new HttpError(400, 'invalid_request', 'Provide a defect description when service is required.');
+    }
     if (inspectionResult.toLowerCase() === 'passed' && defectDescription) {
       throw new HttpError(400, 'invalid_request', 'Choose Service required to record a new defect.');
     }
 
     const updatedRecord = await updatePassport(pool, registry, id, async (data) => {
-      const component = data.components.find((item) => item.id === componentId);
-      if (!component) throw new HttpError(404, 'component_not_found', `Component ${componentId} is not part of this passport.`);
+      const manufacturingYear = data.battery.manufacturingYear ?? Number(data.battery.manufacturingDate?.slice(0, 4));
+      if (manufacturingYear && Number(date.slice(0, 4)) < manufacturingYear) {
+        throw new HttpError(400, 'invalid_request', 'Inspection date cannot be before the battery manufacturing year.');
+      }
+      const located = location(req.body ?? {}, data.components);
+      const component = located.componentId ? data.components.find((item) => item.id === located.componentId) : undefined;
       const inspection = {
-        id: nextId('INSP', data.inspection_history), date, componentId, recordedBy: req.user.username,
+        id: nextId('INSP', data.inspection_history), date, ...located, evidence, recordedBy: req.user.username,
         ...(stateOfHealthPercent === undefined ? {} : { stateOfHealthPercent }),
         ...(measuredPackVoltageV === undefined ? {} : { measuredPackVoltageV }),
         ...(cycleCount === undefined ? {} : { cycleCount }), result: inspectionResult,
@@ -258,11 +307,11 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
       let defect;
       if (defectDescription) {
         defect = {
-          id: nextId('DEF', data.defect_records), inspectionId: inspection.id, componentId,
-          description: defectDescription, status: 'open',
+          id: nextId('DEF', data.defect_records), inspectionId: inspection.id, ...located,
+          description: defectDescription, status: 'open', evidence,
         };
         data.defect_records.push(defect);
-        component.status = 'needs-service';
+        if (component) component.status = 'needs-service';
       }
       return { inspection, defect };
     });
@@ -276,26 +325,56 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
     const date = isoDate(req.body?.date);
     const serviceCenter = text(req.body?.serviceCenter, 'serviceCenter', { max: 200 });
     const description = text(req.body?.description, 'description', { max: 1000 });
+    const evidence = evidenceItems(req.body?.evidence);
 
     const updatedRecord = await updatePassport(pool, registry, id, async (data) => {
       const defect = data.defect_records.find((item) => item.id === defectId);
       if (!defect) throw new HttpError(404, 'defect_not_found', `Defect ${defectId} is not part of this passport.`);
-      if (defect.status === 'resolved') throw new HttpError(409, 'defect_already_resolved', 'This defect already has a completed repair.');
+      if (defect.status !== 'open') throw new HttpError(409, 'defect_not_open', 'Only open defects can be repaired.');
+      const originatingInspection = data.inspection_history.find((item) => item.id === defect.inspectionId);
+      if (originatingInspection?.date && !isOnOrAfterDate(date, originatingInspection.date)) {
+        throw new HttpError(400, 'invalid_request', 'Repair date cannot be before the defect inspection date.');
+      }
       const repair = {
-        id: nextId('REP', data.maintenance_history), date, componentId: defect.componentId,
-        defectId, serviceCenter, description, recordedBy: req.user.username,
+        id: nextId('REP', data.maintenance_history), date, ...(defect.componentId ? { componentId: defect.componentId } : {}),
+        locationType: defect.locationType ?? 'component', ...(defect.locationLabel ? { locationLabel: defect.locationLabel } : {}),
+        evidence, defectId, serviceCenter, description, recordedBy: req.user.username,
       };
       data.maintenance_history.push(repair);
       defect.status = 'resolved';
       const component = data.components.find((item) => item.id === defect.componentId);
-      const remainingDefect = data.defect_records.some((item) =>
-        item.componentId === component.id && item.status === 'open');
-      component.status = remainingDefect ? 'needs-service' : 'repaired';
+      if (component) {
+        const remainingDefect = data.defect_records.some((item) => item.componentId === component.id && item.status === 'open');
+        component.status = remainingDefect ? 'needs-service' : 'repaired';
+      }
       data.lifecycle_events.push({ id: nextId('EVT', data.lifecycle_events), status: 'repaired', date });
       return { repair, defect };
     });
     res.status(201).json({ passport: updatedRecord.passport, repair: updatedRecord.action.repair,
       defect: updatedRecord.action.defect });
+  });
+
+  app.post('/api/v1/passports/:batteryId/defects/:defectId/corrections', requireStaff, async (req, res) => {
+    const id = text(req.params.batteryId, 'batteryId', { max: 80 });
+    const defectId = text(req.params.defectId, 'defectId', { max: 80 });
+    const reason = text(req.body?.reason, 'reason', { max: 500 });
+    if (reason.length < 5) throw new HttpError(400, 'invalid_request', 'reason must be at least 5 characters.');
+    const date = new Date().toISOString();
+    const updatedRecord = await updatePassport(pool, registry, id, async (data) => {
+      const defect = data.defect_records.find((item) => item.id === defectId);
+      if (!defect) throw new HttpError(404, 'defect_not_found', `Defect ${defectId} is not part of this passport.`);
+      if (defect.status !== 'open') throw new HttpError(409, 'defect_not_correctable', 'Only open defects without a repair can be corrected.');
+      if (data.maintenance_history.some((item) => item.defectId === defectId)) throw new HttpError(409, 'defect_has_repair', 'This defect has a repair record and cannot be corrected.');
+      defect.status = 'entered-in-error';
+      defect.correction = { reason, correctedBy: req.user.username, date };
+      const component = data.components.find((item) => item.id === defect.componentId);
+      if (component && !data.defect_records.some((item) => item.componentId === component.id && item.status === 'open')) {
+        component.status = data.maintenance_history.some((item) => item.componentId === component.id) ? 'repaired' : 'normal';
+      }
+      data.lifecycle_events.push({ id: nextId('EVT', data.lifecycle_events), status: 'record-corrected', date: date.slice(0, 10) });
+      return { defect };
+    });
+    res.json({ passport: updatedRecord.passport, defect: updatedRecord.action.defect });
   });
 
   app.use((req, _res, next) => next(new HttpError(404, 'route_not_found', `No route for ${req.method} ${req.path}.`)));

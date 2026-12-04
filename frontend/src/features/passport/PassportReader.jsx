@@ -51,6 +51,7 @@ export default function PassportReader({ batteryId }) {
                 {data.battery.modelRevision && <><dt>Revision</dt><dd>{data.battery.modelRevision}</dd></>}
                 <dt>Battery ID</dt><dd className="mono">{data.battery.id}</dd>
                 <dt>Category</dt><dd>{data.battery.category}</dd>
+                {data.battery.manufacturingYear && <><dt>Manufacturing year</dt><dd>{data.battery.manufacturingYear}</dd></>}
                 <dt>Chemistry</dt><dd>{data.technical_specifications.chemistry}</dd>
               </dl>
             </section>

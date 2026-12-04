@@ -43,7 +43,9 @@ export function usePassport(batteryId, api = passportApi) {
     setError('');
     setNotice('');
     try {
-      const result = await api[action](batteryId, payload);
+      const result = action === 'correctDefect'
+        ? await api.correctDefect(batteryId, payload.defectId, { reason: payload.reason })
+        : await api[action](batteryId, payload);
       if (action === 'verify') {
         if (result.version !== passport?.registryVersion || result.passportTarId !== passport?.passportTarId) {
           setReconcile(true);

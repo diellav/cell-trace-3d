@@ -4,10 +4,12 @@ import { passportApi } from '../../api/passports.js';
 import CatalogImport from './CatalogImport.jsx';
 
 export default function BatteryInventory({ batteries, models, loading, error, onOpen, onRegistered, onRefresh, role }) {
+  const currentYear = new Date().getUTCFullYear();
   const canRegister = role === 'manufacturer';
   const [filter, setFilter] = useState('');
   const [modelId, setModelId] = useState('');
   const [serialNumber, setSerialNumber] = useState('');
+  const [manufacturingYear, setManufacturingYear] = useState(String(currentYear));
   const [busy, setBusy] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [formError, setFormError] = useState('');
@@ -27,7 +29,7 @@ export default function BatteryInventory({ batteries, models, loading, error, on
     setFormError('');
     setExisting('');
     try {
-      const { passport } = await passportApi.register({ modelId, serialNumber: serialNumber.trim() });
+      const { passport } = await passportApi.register({ modelId, serialNumber: serialNumber.trim(), manufacturingYear: Number(manufacturingYear) });
       onRegistered(passport);
     } catch (failure) {
       setExisting(failure.batteryId ?? '');
@@ -77,6 +79,8 @@ export default function BatteryInventory({ batteries, models, loading, error, on
             </div>}
             <label>Serial number<input name="serialNumber" required maxLength={80} value={serialNumber}
               onChange={(event) => { setSerialNumber(event.target.value); setExisting(''); setFormError(''); }} /></label>
+            <label>Manufacturing year<input name="manufacturingYear" type="number" required min="1990" max={currentYear}
+              step="1" value={manufacturingYear} onChange={(event) => setManufacturingYear(event.target.value)} /></label>
             <button className="button primary" type="submit" disabled={!modelId || !serialNumber.trim() || Boolean(existing)}>
               {busy ? 'Registering…' : 'Register battery'}
             </button>

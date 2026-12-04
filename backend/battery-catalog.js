@@ -18,7 +18,7 @@ export const batteryModels = [
   },
 ];
 
-export function buildUnitPassport(profileTarId, batteryId, model, serialNumber) {
+export function buildUnitPassport(profileTarId, batteryId, model, serialNumber, manufacturingYear) {
   return {
     '@context': profileTarId,
     '@type': 'BatteryPassport',
@@ -26,6 +26,7 @@ export function buildUnitPassport(profileTarId, batteryId, model, serialNumber) 
       id: batteryId, serialNumber, manufacturer: model.manufacturer, model: model.model,
       modelId: model.id, modelRevision: model.revision, deviceType: model.deviceType,
       category: model.category, simulated: true,
+      manufacturingYear,
     },
     technical_specifications: { ...model.specifications },
     components: model.layout ? [

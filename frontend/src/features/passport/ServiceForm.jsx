@@ -4,6 +4,7 @@ export default function ServiceForm({ action, passport, selected, busy, error, r
   const dialog = useRef(null);
   const repair = action === 'repair';
   const [result, setResult] = useState('passed');
+  const [locationType, setLocationType] = useState('component');
   const { components, defect_records: defects } = passport.data;
   const openDefects = defects.filter(({ status }) => status === 'open');
   const preferred = openDefects.find(({ componentId }) => componentId === selected) ?? openDefects[0];
@@ -21,6 +22,22 @@ export default function ServiceForm({ action, passport, selected, busy, error, r
       else values[field] = Number(values[field]);
     }
     if (values.defectDescription === '') delete values.defectDescription;
+    {
+      const evidenceDescription = values.evidenceDescription?.trim();
+      const evidenceUri = values.evidenceUri?.trim();
+      if (evidenceDescription || evidenceUri) {
+        values.evidence = [{ kind: evidenceUri ? 'reference' : 'note',
+          description: evidenceDescription || 'Public evidence reference', ...(evidenceUri ? { uri: evidenceUri } : {}) }];
+      }
+      delete values.evidenceDescription;
+      delete values.evidenceUri;
+    }
+    if (action === 'inspect') {
+      values.locationType = locationType;
+      if (locationType !== 'component') delete values.componentId;
+      if (locationType === 'area' || locationType === 'pack') values.locationLabel = values.locationLabel || (locationType === 'pack' ? 'Battery pack' : '');
+      else delete values.locationLabel;
+    }
     void onSubmit(action, values);
   }
 
@@ -34,14 +51,25 @@ export default function ServiceForm({ action, passport, selected, busy, error, r
         {repair ? <>
           <label>Open defect<select name="defectId" required defaultValue={preferred?.id ?? ''}>
             <option value="" disabled>Select a defect</option>
-            {openDefects.map(({ id, componentId }) => <option key={id} value={id}>{id} · {componentId}</option>)}
+            {openDefects.map(({ id, componentId, locationType, locationLabel }) =>
+              <option key={id} value={id}>{id} · {componentId ?? locationLabel ?? (locationType === 'pack' ? 'Battery pack' : locationType ?? 'Unknown location')}</option>)}
           </select></label>
           <label>Service center<input name="serviceCenter" required maxLength={200} /></label>
           <label>Repair description<textarea name="description" required maxLength={1000} rows={3} /></label>
+          <p className="muted">Evidence is saved in the public passport registry. Do not enter confidential information or personal data.</p>
+          <label>Evidence note <span className="muted">(optional, public)</span><textarea name="evidenceDescription" maxLength={500} rows={2} /></label>
+          <label>Public evidence URL <span className="muted">(optional)</span><input name="evidenceUri" type="url" maxLength={1000} placeholder="https://…" /></label>
         </> : <>
-          <label>Component<select name="componentId" required defaultValue={selected}>
-            {components.map(({ id }) => <option key={id}>{id}</option>)}
+          <label>Defect location<select value={locationType} onChange={(event) => setLocationType(event.target.value)}>
+            <option value="component">Known component</option><option value="area">Area</option>
+            <option value="pack">Whole battery pack</option><option value="unknown">Unknown</option>
           </select></label>
+          {locationType === 'component' && <label>Component<select name="componentId" required defaultValue={selected}>
+            {components.map(({ id }) => <option key={id}>{id}</option>)}
+          </select></label>}
+          {(locationType === 'area' || locationType === 'pack') && <label>{locationType === 'area' ? 'Area' : 'Pack label'}
+            <input name="locationLabel" required={locationType === 'area'} maxLength={120} placeholder={locationType === 'area' ? 'e.g. Main connector area' : 'Battery pack'} />
+          </label>}
           <label>Result<select name="result" value={result} onChange={(event) => setResult(event.target.value)}><option value="passed">Passed</option>
             <option value="service-required">Service required</option></select></label>
           <div className="field-grid">
@@ -49,8 +77,11 @@ export default function ServiceForm({ action, passport, selected, busy, error, r
             <label>Voltage (V)<input name="measuredPackVoltageV" type="number" min="0" max="1000" step="0.01" /></label>
             <label>Cycle count<input name="cycleCount" type="number" min="0" max="1000000" /></label>
           </div>
-          {result === 'service-required' && <label>Defect description <span className="muted">(optional)</span>
-            <textarea name="defectDescription" maxLength={1000} rows={2} /></label>}
+          {result === 'service-required' && <label>Defect description
+            <textarea name="defectDescription" required maxLength={1000} rows={2} /></label>}
+          <p className="muted">Inspection notes and evidence references are saved in the public passport registry. Do not enter confidential information or personal data.</p>
+          <label>Evidence note <span className="muted">(optional, public)</span><textarea name="evidenceDescription" maxLength={500} rows={2} /></label>
+          <label>Public evidence URL <span className="muted">(optional)</span><input name="evidenceUri" type="url" maxLength={1000} placeholder="https://…" /></label>
           {result === 'passed' && defects.some(({ status }) => status === 'open') &&
             <p className="muted">A passed inspection leaves existing defects open. Use Record repair when an issue has been addressed.</p>}
         </>}

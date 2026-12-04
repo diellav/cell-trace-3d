@@ -41,6 +41,7 @@ export const passportApi = {
   register: (payload) => request(collection, payload),
   inspect: (id, payload) => request(`${passportPath(id)}/inspections`, payload),
   repair: (id, payload) => request(`${passportPath(id)}/repairs`, payload),
+  correctDefect: (id, defectId, payload) => request(`${passportPath(id)}/defects/${encodeURIComponent(defectId)}/corrections`, payload),
   verify: (id) => request(`${passportPath(id)}/verification`),
 };
 

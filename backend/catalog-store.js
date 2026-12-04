@@ -3,9 +3,14 @@ import { isDeepStrictEqual } from 'node:util';
 import { parse } from 'csv-parse/sync';
 import { batteryModels, pilotManufacturer } from './battery-catalog.js';
 import { withTransaction } from './db.js';
+import { isVoltageCompatible } from './input-validation.js';
 
 const fields = ['model', 'revision', 'deviceType', 'chemistry', 'nominalVoltageV', 'capacityAh',
   'seriesGroups', 'cellsPerGroup', 'source'];
+const deviceTypes = new Map(['Electric bicycle', 'Electric scooter', 'Cargo bicycle', 'Mobility scooter',
+  'Utility cart', 'Other light electric vehicle'].map((value) => [value.toLowerCase(), value]));
+const chemistries = new Map(['Li-ion NMC', 'Li-ion NCA', 'LiFePO4 LFP', 'Li-ion LTO', 'Lead-acid']
+  .map((value) => [value.toLowerCase(), value]));
 const key = (value) => value.toUpperCase();
 
 function invalid(message, status = 400) {
@@ -30,7 +35,7 @@ export async function findModel(pool, id) {
   return row?.data;
 }
 
-function readRows(source) {
+export function parseCatalogRows(source) {
   if (typeof source !== 'string' || Buffer.byteLength(source) > 48_000) invalid('Choose a CSV file of at most 48 KB.');
   let csv;
   try {
@@ -41,11 +46,25 @@ function readRows(source) {
   const [header, ...rows] = csv;
   if (!isDeepStrictEqual(header, fields)) invalid('Use the columns from the CSV template in the same order.');
   if (!rows.length || rows.length > 100) invalid('The file must contain between 1 and 100 models.');
+  const seen = new Set();
   return rows.map(([model, revision, deviceType, chemistry, voltage, capacity, groups, cells, reference], index) => {
     const row = index + 2;
     if (![model, revision, deviceType, chemistry].every((value) => value && value.length <= 80) ||
         !reference || reference.length > 300) {
       invalid(`Row ${row}: model, revision, device type, chemistry and source are required.`);
+    }
+    if (/[\u0000-\u001f\u007f]/u.test([model, revision, deviceType, chemistry, reference].join(''))) {
+      invalid(`Row ${row}: fields cannot contain control characters.`);
+    }
+    const modelIdentity = JSON.stringify([key(model), key(revision)]);
+    if (seen.has(modelIdentity)) invalid(`Row ${row}: duplicate model and revision in this CSV.`);
+    seen.add(modelIdentity);
+    const normalizedDeviceType = deviceTypes.get(deviceType.toLowerCase());
+    const normalizedChemistry = chemistries.get(chemistry.toLowerCase());
+    if (!normalizedDeviceType) invalid(`Row ${row}: choose a supported light-mobility device type.`);
+    if (!normalizedChemistry) invalid(`Row ${row}: choose a supported battery chemistry.`);
+    if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/u.test(voltage) || !/^(?:\d+(?:\.\d+)?|\.\d+)$/u.test(capacity)) {
+      invalid(`Row ${row}: voltage and capacity must use positive decimal numbers.`);
     }
     const nominalVoltageV = Number(voltage);
     const capacityAh = Number(capacity);
@@ -55,14 +74,17 @@ function readRows(source) {
     const seriesGroups = Number(groups);
     const cellsPerGroup = Number(cells);
     const hasLayout = groups !== '' || cells !== '';
-    if (hasLayout && (!Number.isInteger(seriesGroups) || !Number.isInteger(cellsPerGroup) ||
+    if (hasLayout && (!/^\d+$/u.test(groups) || !/^\d+$/u.test(cells) || !Number.isInteger(seriesGroups) || !Number.isInteger(cellsPerGroup) ||
         seriesGroups < 1 || seriesGroups > 60 || cellsPerGroup < 1 || cellsPerGroup > 24)) {
       invalid(`Row ${row}: provide both layout counts (1–60 series groups, 1–24 cells per group) or leave both blank.`);
     }
+    if (hasLayout && !isVoltageCompatible(normalizedChemistry, nominalVoltageV, seriesGroups)) {
+      invalid(`Row ${row}: nominal voltage does not match the selected chemistry and series-group count.`);
+    }
     return { row, data: {
-      manufacturer: pilotManufacturer, model, revision, deviceType, category: 'LMT', source: reference,
+      manufacturer: pilotManufacturer, model, revision, deviceType: normalizedDeviceType, category: 'LMT', source: reference,
       specifications: {
-        chemistry, nominalVoltageV, capacityAh, energyWh: Math.round(nominalVoltageV * capacityAh * 100) / 100,
+        chemistry: normalizedChemistry, nominalVoltageV, capacityAh, energyWh: Math.round(nominalVoltageV * capacityAh * 100) / 100,
         ...(hasLayout ? { cellCount: seriesGroups * cellsPerGroup, configuration: `${seriesGroups}S${cellsPerGroup}P` } : {}),
       },
       layout: hasLayout ? { groups: seriesGroups, cellsPerGroup } : null,
@@ -71,7 +93,7 @@ function readRows(source) {
 }
 
 export async function importModels(pool, source, preview) {
-  const rows = readRows(source);
+  const rows = parseCatalogRows(source);
   return withTransaction(pool, async (client) => {
     await client.query("SELECT pg_advisory_xact_lock(hashtext('celltrace-catalog-import'))");
     const existing = new Map((await listModels(client)).map(({ id, ...data }) =>
