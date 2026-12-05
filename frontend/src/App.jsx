@@ -152,7 +152,8 @@ function PassportWorkspace({ batteryId, view }) {
         {view.id === 'passport' && <><PassportMetrics data={data} />
         <div className="workspace-grid">
           <div className="main-column">
-            <BatteryMap components={data?.components} selected={selected} onSelect={setSelected} />
+            <BatteryMap battery={data?.battery} specifications={data?.technical_specifications}
+              components={data?.components} defects={data?.defect_records} selected={selected} onSelect={setSelected} />
           </div>
           <div className="side-column">
             {componentDetails}

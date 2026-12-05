@@ -1,7 +1,7 @@
-model,revision,deviceType,chemistry,nominalVoltageV,capacityAh,seriesGroups,cellsPerGroup,source
-CT-E-BIKE-36-TEST,R1,Electric bicycle,Li-ion NMC,36,14,10,4,Simulated test data only; not a real product specification
-CT-URBAN-48-TEST,R1,Electric bicycle,Li-ion NMC,46.8,18,13,4,Simulated test data only; not a real product specification
-CT-SCOOTER-60-TEST,R1,Electric scooter,Li-ion NMC,57.6,30,16,5,Simulated test data only; not a real product specification
-CT-CARGO-51-TEST,R1,Cargo bicycle,LiFePO4 LFP,51.2,20,16,1,Simulated test data only; not a real product specification
-CT-MOBILITY-25-TEST,R1,Mobility scooter,LiFePO4 LFP,25.6,20,8,1,Simulated test data only; not a real product specification
-CT-UTILITY-PACK-TEST,R1,Utility cart,Li-ion NMC,48,40,,,Simulated test data only; pack-level layout intentionally unspecified
+model,revision,deviceType,chemistry,nominalVoltageV,capacityAh,seriesGroups,cellsPerGroup,cellFormat,cellXmm,cellYmm,cellZmm,packLengthMm,packWidthMm,packHeightMm,source
+CT-E-BIKE-36-TEST,R1,Electric bicycle,Li-ion NMC,36,14,10,4,,,,,,,,Simulated test data only; not a real product specification
+CT-URBAN-48-TEST,R1,Electric bicycle,Li-ion NMC,46.8,18,13,4,,,,,,,,Simulated test data only; not a real product specification
+CT-SCOOTER-60-TEST,R1,Electric scooter,Li-ion NMC,57.6,30,16,5,,,,,,,,Simulated test data only; not a real product specification
+CT-CARGO-51-TEST,R1,Cargo bicycle,LiFePO4 LFP,51.2,20,16,1,,,,,,,,Simulated test data only; not a real product specification
+CT-MOBILITY-25-TEST,R1,Mobility scooter,LiFePO4 LFP,25.6,20,8,1,,,,,,,,Simulated test data only; not a real product specification
+CT-UTILITY-PACK-TEST,R1,Utility cart,Li-ion NMC,48,40,,,,,,,,,,Simulated test data only; pack-level layout intentionally unspecified

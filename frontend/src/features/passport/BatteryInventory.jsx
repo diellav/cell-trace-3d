@@ -75,7 +75,8 @@ export default function BatteryInventory({ batteries, models, loading, error, on
               {models.map((entry) => <option key={entry.id} value={entry.id}>{entry.model} · {entry.revision} · {entry.deviceType}</option>)}
             </select></label>
             {model && <div className="model-summary">
-              <span>{model.specifications.nominalVoltageV} V · {model.specifications.capacityAh} Ah · {model.specifications.configuration ?? 'Pack-level view'}</span>
+              <span>{model.specifications.nominalVoltageV} V · {model.specifications.capacityAh} Ah · {model.specifications.configuration ?? 'Pack-level view'}
+                {model.geometry?.packDimensionsMm ? ' · Measured pack dimensions' : ' · Illustrative 3D shape'}</span>
             </div>}
             <label>Serial number<input name="serialNumber" required maxLength={80} value={serialNumber}
               onChange={(event) => { setSerialNumber(event.target.value); setExisting(''); setFormError(''); }} /></label>

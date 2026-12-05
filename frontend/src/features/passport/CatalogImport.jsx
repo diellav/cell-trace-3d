@@ -31,10 +31,11 @@ export default function CatalogImport({ onImported }) {
   }
 
   return <section className="panel">
-    <header className="panel-header"><div><h2>Import model catalog</h2><p>Upload the pilot manufacturer's model revisions.</p></div></header>
+    <header className="panel-header"><div><h2>Import model catalog</h2><p>Upload model revisions and optional measured geometry.</p></div></header>
     <div className="detail-body registration-form">
       <fieldset disabled={busy}>
         <a href="/battery-models-template.csv" download>Download CSV template</a>
+        <p className="muted">Optional 3D fields record cell format and cell or pack dimensions in millimetres. Empty fields create an illustrative layout; the system does not guess product dimensions.</p>
         <label>Model CSV<input type="file" accept=".csv,text/csv" onChange={(event) => {
           setFile(event.target.files[0] ?? null);
           setPreview(null);
@@ -47,7 +48,8 @@ export default function CatalogImport({ onImported }) {
         {preview && <>
           <ul className="inventory-list">{preview.map((item, index) => <li key={index}>
             <strong>{item.model} · {item.revision}</strong> · {item.status === 'new' ? 'New' : 'Already in catalog'}
-            {!item.layout && ' · Pack-level view'}
+            {!item.layout && ` · ${item.geometry ? 'Pack dimensions included' : 'Pack-level view'}`}
+            {item.layout && ` · ${item.geometry ? 'Physical dimensions included' : 'Illustrative 3D layout'}`}
           </li>)}</ul>
           <button type="button" className="button primary" disabled={!preview.some(({ status }) => status === 'new')}
             onClick={() => void run(false)}>Import models</button>

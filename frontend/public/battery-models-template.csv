@@ -1,2 +1,2 @@
-model,revision,deviceType,chemistry,nominalVoltageV,capacityAh,seriesGroups,cellsPerGroup,source
-CT-LMT-IMPORT,R1,Electric bicycle,Li-ion NMC,36,10,,,Pilot demo specification (simulated)
+model,revision,deviceType,chemistry,nominalVoltageV,capacityAh,seriesGroups,cellsPerGroup,cellFormat,cellXmm,cellYmm,cellZmm,packLengthMm,packWidthMm,packHeightMm,source
+CT-LMT-IMPORT,R1,Electric bicycle,Li-ion NMC,36,10,,,,,,,,,,Pilot demo specification (simulated)

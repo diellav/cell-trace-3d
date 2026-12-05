@@ -6,11 +6,14 @@ import { withTransaction } from './db.js';
 import { isVoltageCompatible } from './input-validation.js';
 
 const fields = ['model', 'revision', 'deviceType', 'chemistry', 'nominalVoltageV', 'capacityAh',
-  'seriesGroups', 'cellsPerGroup', 'source'];
+  'seriesGroups', 'cellsPerGroup', 'cellFormat', 'cellXmm', 'cellYmm', 'cellZmm',
+  'packLengthMm', 'packWidthMm', 'packHeightMm', 'source'];
+const legacyFields = fields.slice(0, 8).concat(fields.slice(-1));
 const deviceTypes = new Map(['Electric bicycle', 'Electric scooter', 'Cargo bicycle', 'Mobility scooter',
   'Utility cart', 'Other light electric vehicle'].map((value) => [value.toLowerCase(), value]));
 const chemistries = new Map(['Li-ion NMC', 'Li-ion NCA', 'LiFePO4 LFP', 'Li-ion LTO', 'Lead-acid']
   .map((value) => [value.toLowerCase(), value]));
+const cellFormats = new Map(['Cylindrical', 'Prismatic', 'Pouch'].map((value) => [value.toLowerCase(), value.toLowerCase()]));
 const key = (value) => value.toUpperCase();
 
 function invalid(message, status = 400) {
@@ -44,11 +47,18 @@ export function parseCatalogRows(source) {
     invalid('Invalid CSV. Use the template with a comma separator and consistent columns.');
   }
   const [header, ...rows] = csv;
-  if (!isDeepStrictEqual(header, fields)) invalid('Use the columns from the CSV template in the same order.');
+  const legacyTemplate = isDeepStrictEqual(header, legacyFields);
+  if (!legacyTemplate && !isDeepStrictEqual(header, fields)) invalid('Use the columns from the CSV template in the same order.');
   if (!rows.length || rows.length > 100) invalid('The file must contain between 1 and 100 models.');
   const seen = new Set();
-  return rows.map(([model, revision, deviceType, chemistry, voltage, capacity, groups, cells, reference], index) => {
+  return rows.map((values, index) => {
     const row = index + 2;
+    if (values.length !== (legacyTemplate ? legacyFields.length : fields.length)) {
+      invalid(`Row ${row}: the number of values must match the CSV template columns.`);
+    }
+    const [model, revision, deviceType, chemistry, voltage, capacity, groups, cells, cellFormat,
+      cellX, cellY, cellZ, packLength, packWidth, packHeight, reference] = legacyTemplate
+      ? [...values.slice(0, 8), '', '', '', '', '', '', '', values[8]] : values;
     if (![model, revision, deviceType, chemistry].every((value) => value && value.length <= 80) ||
         !reference || reference.length > 300) {
       invalid(`Row ${row}: model, revision, device type, chemistry and source are required.`);
@@ -81,8 +91,38 @@ export function parseCatalogRows(source) {
     if (hasLayout && !isVoltageCompatible(normalizedChemistry, nominalVoltageV, seriesGroups)) {
       invalid(`Row ${row}: nominal voltage does not match the selected chemistry and series-group count.`);
     }
+    const cellDimensionTexts = [cellX, cellY, cellZ];
+    const hasCellGeometry = Boolean(cellFormat) || cellDimensionTexts.some((value) => value !== '');
+    let physicalGeometry;
+    if (hasCellGeometry) {
+      const normalizedCellFormat = cellFormats.get(cellFormat.toLowerCase());
+      if (!normalizedCellFormat || !cellDimensionTexts.every((value) => /^(?:\d+(?:\.\d+)?|\.\d+)$/u.test(value))) {
+        invalid(`Row ${row}: choose a cell format and provide all three cell dimensions in millimetres.`);
+      }
+      const cellDimensionsMm = cellDimensionTexts.map(Number);
+      if (cellDimensionsMm.some((value) => value < 1 || value > 500)) {
+        invalid(`Row ${row}: cell dimensions must be between 1 and 500 mm.`);
+      }
+      if (normalizedCellFormat === 'cylindrical' && Math.abs(cellDimensionsMm[0] - cellDimensionsMm[2]) > 1) {
+        invalid(`Row ${row}: cylindrical cell X and Z dimensions must match within 1 mm.`);
+      }
+      physicalGeometry = { cellFormat: normalizedCellFormat, cellDimensionsMm };
+    }
+    const packDimensionTexts = [packLength, packWidth, packHeight];
+    const hasPackGeometry = packDimensionTexts.some((value) => value !== '');
+    if (hasPackGeometry) {
+      if (!packDimensionTexts.every((value) => /^(?:\d+(?:\.\d+)?|\.\d+)$/u.test(value))) {
+        invalid(`Row ${row}: provide all three pack dimensions in millimetres.`);
+      }
+      const [lengthMm, widthMm, heightMm] = packDimensionTexts.map(Number);
+      if ([lengthMm, widthMm, heightMm].some((value) => value < 20 || value > 3000)) {
+        invalid(`Row ${row}: pack dimensions must be between 20 and 3000 mm.`);
+      }
+      physicalGeometry = { ...physicalGeometry, packDimensionsMm: { length: lengthMm, width: widthMm, height: heightMm } };
+    }
     return { row, data: {
       manufacturer: pilotManufacturer, model, revision, deviceType: normalizedDeviceType, category: 'LMT', source: reference,
+      ...(physicalGeometry ? { geometry: physicalGeometry } : {}),
       specifications: {
         chemistry: normalizedChemistry, nominalVoltageV, capacityAh, energyWh: Math.round(nominalVoltageV * capacityAh * 100) / 100,
         ...(hasLayout ? { cellCount: seriesGroups * cellsPerGroup, configuration: `${seriesGroups}S${cellsPerGroup}P` } : {}),
@@ -115,7 +155,8 @@ export async function importModels(pool, source, preview) {
         }
         existing.set(identity, data);
       }
-      summary.push({ model: data.model, revision: data.revision, layout: Boolean(data.layout), status: previous ? 'existing' : 'new' });
+      summary.push({ model: data.model, revision: data.revision, layout: Boolean(data.layout),
+        geometry: Boolean(data.geometry), status: previous ? 'existing' : 'new' });
     }
     return summary;
   });

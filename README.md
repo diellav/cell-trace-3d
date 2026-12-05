@@ -2,7 +2,7 @@
 
 CellTrace is a digital battery passport demo for the BlockJump hackathon. This phase provides an Express API backed by PostgreSQL and the Compellio Registry API. It registers the simulated `CT-BAT-001` passport, records inspections and repairs as new versions of the same TAR, and verifies the version and raw-payload checksum returned by the Registry.
 
-The React interface in `frontend/` runs the passport workflow against the CellTrace API and includes a clickable 2D battery schematic. All battery measurements and service events in the demo are simulated.
+The React interface in `frontend/` runs the passport workflow against the CellTrace API and includes an interactive Three.js battery explorer. Staff can orbit the assembly through every angle, zoom and pan, select components, toggle the cutaway enclosure, and explode the pack. Open defects and `needs-service` components are highlighted red and separated from the healthy parts. The two seeded catalog models and the test CSV models are simulated; they contain logical cell-group counts, not manufacturer CAD. Their 3D geometry follows the 2D passport layout and is labelled as illustrative. Catalog imports can also provide cell format and measured cell/pack dimensions, but exact internal placement still requires manufacturer CAD or component coordinates. All demo battery measurements and service events are simulated.
 
 ## Pilot for BlockJump Challenge 2
 
@@ -68,7 +68,7 @@ Open `http://127.0.0.1:5173`. Vite proxies `/api` to `http://127.0.0.1:3000`. If
 
 Sign in with the issuer credentials from your local `.env`. Open **Batteries** to search for an existing serial or choose a model and register a new unit with its label serial and manufacturing year. Models provide the specifications and schematic. Every registered unit has its own CellTrace ID, TAR and service history. Serial matching ignores letter case within the manufacturer and model family. The catalog contains two simulated light-mobility models.
 
-Manufacturers can expand the PostgreSQL catalog from **Import model catalog**. Download the CSV template, fill in the model revision, rated data and source, then preview and import. Leave both layout columns blank if the internal layout is unknown. Those units get a pack-level schematic. Imports skip identical revisions and reject conflicting changes to a model revision. Add a new revision to publish updated specifications. Previously registered passports retain the specifications recorded at registration.
+Manufacturers can expand the PostgreSQL catalog from **Import model catalog**. Download the CSV template, fill in the model revision, rated data and source, then preview and import. `seriesGroups` and `cellsPerGroup` describe the logical component layout; optional cell-format and dimension columns supply known physical dimensions in millimetres. Leave the layout columns blank if the internal layout is unknown; those units get a pack-level view. Imports skip identical revisions and reject conflicting changes to a model revision. Add a new revision to publish updated specifications. Previously registered passports retain the specifications recorded at registration.
 
 Open the unit, select **MOD-02**, add a service-required inspection with a defect, record a repair and verify the passport. Existing demo records remain available in the inventory.
 
