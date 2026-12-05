@@ -24,6 +24,6 @@ test('unsupported chemistry and incompatible nominal voltage are rejected', () =
 });
 
 test('partial or non-integer component layouts are rejected', () => {
-  assert.throws(() => parseCatalogRows(sample.replace(',10,4,Simulated', ',10,,Simulated')), /provide both layout counts/u);
-  assert.throws(() => parseCatalogRows(sample.replace(',10,4,Simulated', ',10.5,4,Simulated')), /provide both layout counts/u);
+  assert.throws(() => parseCatalogRows(sample.replace(',36,14,10,4,', ',36,14,10,,')), /provide both layout counts/u);
+  assert.throws(() => parseCatalogRows(sample.replace(',36,14,10,4,', ',36,14,10.5,4,')), /provide both layout counts/u);
 });

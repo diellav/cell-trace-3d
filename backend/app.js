@@ -137,12 +137,14 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
 
   async function listPassports(_req, res, publicView = false) {
     const { rows } = await pool.query(`
-      SELECT battery_id, model_id, serial_number, registration_status, registry_version
-      FROM passports WHERE NOT $1::boolean OR registration_status = 'registered'
-      ORDER BY created_at DESC, battery_id
+      SELECT p.battery_id, p.model_id, p.serial_number, p.registration_status, p.registry_version,
+             m.data ->> 'model' AS model_name
+      FROM passports p LEFT JOIN battery_models m ON m.id = p.model_id
+      WHERE p.archived_at IS NULL AND (NOT $1::boolean OR p.registration_status = 'registered')
+      ORDER BY p.created_at DESC, p.battery_id
     `, [publicView]);
     res.json({ batteries: rows.map((row) => ({
-      batteryId: row.battery_id, modelId: row.model_id, serialNumber: row.serial_number,
+      batteryId: row.battery_id, modelId: row.model_id, modelName: row.model_name, serialNumber: row.serial_number,
       status: row.registration_status, version: row.registry_version,
     })) });
   }
@@ -214,7 +216,7 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
 
   async function loadPassport(req, res, publicView) {
     const id = text(req.params.batteryId, 'batteryId', { max: 80 });
-    const result = await pool.query('SELECT * FROM passports WHERE battery_id = $1', [id]);
+    const result = await pool.query('SELECT * FROM passports WHERE battery_id = $1 AND archived_at IS NULL', [id]);
     if (!result.rowCount) throw new HttpError(404, 'passport_not_found', 'No CellTrace passport exists for that battery ID.');
     const row = result.rows[0];
     if (!row.passport_tar_id) {
@@ -224,14 +226,15 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
     const current = await readRegistryPassport(registry, row.passport_tar_id, id);
     const verification = await verifyRegistryPassport(registry, current);
     await withTransaction(pool, async (client) => savePassportSnapshot(client, current, verification));
-    const latest = await pool.query('SELECT * FROM passports WHERE battery_id = $1', [id]);
+    const latest = await pool.query('SELECT * FROM passports WHERE battery_id = $1 AND archived_at IS NULL', [id]);
+    if (!latest.rowCount) throw new HttpError(404, 'passport_not_found', 'No active passport exists for that battery.');
     const passport = passportResponse(latest.rows[0], true);
     if (publicView) {
       const { battery, technical_specifications, inspection_history, maintenance_history, defect_records } = passport.data;
-      const { id, serialNumber, model, modelRevision, manufacturer, category, simulated, manufacturingYear } = battery;
+      const { id, serialNumber, model, modelRevision, manufacturer, issuer, category, simulated, manufacturingYear } = battery;
       const { chemistry, nominalVoltageV, capacityAh, energyWh } = technical_specifications;
       passport.data = {
-        battery: { id, serialNumber, model, modelRevision, manufacturer, category, simulated, manufacturingYear },
+        battery: { id, serialNumber, model, modelRevision, manufacturer, issuer, category, simulated, manufacturingYear },
         technical_specifications: { chemistry, nominalVoltageV, capacityAh, energyWh },
         inspection_history: inspection_history.map(({ id, date, componentId, locationType, locationLabel, evidence, result, stateOfHealthPercent, measuredPackVoltageV, cycleCount }) =>
           ({ id, date, ...(componentId ? { componentId } : {}), locationType, locationLabel, evidence, result, stateOfHealthPercent, measuredPackVoltageV, cycleCount })),
@@ -251,7 +254,7 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
 
   async function verifyPassport(req, res) {
     const id = text(req.params.batteryId, 'batteryId', { max: 80 });
-    const result = await pool.query('SELECT * FROM passports WHERE battery_id = $1', [id]);
+    const result = await pool.query('SELECT * FROM passports WHERE battery_id = $1 AND archived_at IS NULL', [id]);
     if (!result.rowCount) throw new HttpError(404, 'passport_not_found', 'No CellTrace passport exists for that battery ID.');
     const row = result.rows[0];
     if (!row.passport_tar_id) throw new HttpError(409, 'registry_reconciliation_required', `Passport registration is ${row.registration_status}; no confirmed TAR ID is available yet.`);
@@ -396,7 +399,7 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
 async function updatePassport(pool, registry, battery, mutate) {
   return withTransaction(pool, async (client) => {
     await lockRegistryWrites(client);
-    const local = await client.query('SELECT * FROM passports WHERE battery_id = $1 FOR UPDATE', [battery]);
+    const local = await client.query('SELECT * FROM passports WHERE battery_id = $1 AND archived_at IS NULL FOR UPDATE', [battery]);
     if (!local.rowCount) throw new HttpError(404, 'passport_not_found', 'Register the battery passport before adding service history.');
     if (!local.rows[0].passport_tar_id) {
       throw new HttpError(409, 'registry_reconciliation_required', 'Passport registration is not confirmed in the Registry.');

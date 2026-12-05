@@ -73,14 +73,25 @@ h1 { font-size: clamp(2.15rem, 5vw, 3.2rem); letter-spacing: -.065em; line-heigh
 .viewer-header .tag { color: #b7e7d5; border-color: #315447; background: #1b342d; }
 .viewer-stage { position: relative; height: clamp(420px, 48vw, 620px); min-height: 400px; overflow: hidden; background: #e8efec; }
 .viewer-stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.battery-points-info { display: grid; gap: 10px; padding: 14px; border-top: 1px solid #2a443a; background: #14221f; color: #cee9de; }
+.battery-points-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 8px; margin: 0; }
+.battery-points-metrics div { padding: 8px 10px; border: 1px solid #365247; border-radius: 6px; background: #1b2e28; }
+.battery-points-metrics dt { color: #afc8be; font-size: .72rem; }
+.battery-points-metrics dd { margin: 4px 0 0; color: #e3ffe7; font: 650 .93rem ui-monospace, monospace; }
+.battery-points-data { display: flex; flex-wrap: wrap; gap: 6px; }
+.battery-points-data span { padding: 4px 8px; border: 1px solid #42655a; border-radius: 4px; font: .75rem ui-monospace, monospace; }
+.battery-points-info p { margin: 0; color: #a9c1b8; font-size: .75rem; }
 .viewer-loading { position: absolute; inset: 0; display: grid; place-items: center; color: #9bbab0; background: #10191b; font-size: .88rem; }
 .viewer-topline { position: absolute; z-index: 1; top: 15px; left: 18px; right: 18px; display: flex; justify-content: space-between; gap: 10px; color: #91aaa2; font: 600 .7rem ui-monospace, monospace; pointer-events: none; }
 .live-indicator { display: inline-flex; align-items: center; gap: 7px; color: #92cbbb; }
 .live-indicator i { width: 7px; height: 7px; border-radius: 50%; background: #5de0a7; box-shadow: 0 0 12px #5de0a7aa; }
-.viewer-controls { position: absolute; z-index: 2; left: 50%; bottom: 18px; display: flex; gap: 6px; padding: 5px; border: 1px solid #324442; border-radius: 10px; background: #172426e8; box-shadow: 0 10px 30px #050d0d55; transform: translateX(-50%); backdrop-filter: blur(12px); }
+.viewer-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; background: #172426; padding: 8px 14px; }
+.viewer-controls { display: flex; flex-wrap: wrap; gap: 5px; }
 .viewer-controls button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 35px; padding: 0 10px; border: 1px solid transparent; border-radius: 6px; color: #a9c1b8; background: transparent; font-size: .75rem; font-weight: 650; white-space: nowrap; }
-.viewer-controls button:hover, .viewer-controls button[aria-pressed="true"] { border-color: #366d59; color: #a7f1ce; background: #224236; }
-.axis-note { position: absolute; right: 16px; bottom: 24px; display: flex; align-items: center; gap: 5px; color: #79948b; font-size: .68rem; pointer-events: none; }
+.viewer-controls button:not(:disabled):hover, .viewer-controls button:not(:disabled)[aria-pressed="true"] { border-color: #366d59; color: #a7f1ce; background: #224236; }
+.axis-note { display: flex; align-items: center; gap: 5px; color: #a9c1b8; font-size: .7rem; }
+.inventory-filters { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 10px; }
+.inventory-filters label > span { display: flex; align-items: center; gap: 5px; }
 .viewer-tooltip { padding: 6px 9px; border: 1px solid #477b68; border-radius: 6px; color: #dff9ed; background: #142923eF; font: 650 11px ui-monospace, monospace; white-space: nowrap; box-shadow: 0 6px 18px #0005; }
 .viewer-tooltip.is-fault { border-color: #d42136; color: #fff; background: #a31525f2; }
 .viewer-warning { display: block; max-width: min(520px, 78vw); padding: 7px 10px; border: 1px solid #d6a04d; border-radius: 7px; color: #563600; background: #fff3d8ed; font-size: .72rem; font-weight: 700; text-align: center; box-shadow: 0 4px 14px #3d2d1030; }
@@ -168,7 +179,8 @@ select { appearance: none; padding-right: 31px; background-image: linear-gradien
   .blueprint { padding: 15px 10px 24px; min-height: 0; }
   .viewer-stage { height: 390px; min-height: 0; }
   .viewer-header { align-items: flex-start; flex-direction: column; }
-  .viewer-controls { left: 9px; right: 9px; bottom: 12px; justify-content: center; transform: none; }
+  .viewer-controls { justify-content: center; }
+  .viewer-toolbar { justify-content: center; }
   .viewer-controls button { gap: 4px; padding: 0 7px; font-size: .68rem; }
   .axis-note { display: none; }
   .viewer-topline { left: 11px; right: 11px; font-size: .6rem; }
