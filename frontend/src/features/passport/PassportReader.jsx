@@ -29,7 +29,7 @@ export default function PassportReader({ batteryId }) {
         <div>
           <span className="eyebrow">DIGITAL PRODUCT PASSPORT · READER VIEW</span>
           <h1>{data?.battery.serialNumber ?? 'Battery passport'}</h1>
-          <p>{data ? `${data.battery.model} · Issued by ${data.battery.manufacturer}` : 'Read and verify a registered battery passport.'}</p>
+          <p>{data ? `${data.battery.model} · Issued by ${data.battery.issuer ?? data.battery.manufacturer}` : 'Read and verify a registered battery passport.'}</p>
         </div>
         {data?.battery.simulated && <span className="tag">Simulated battery</span>}
       </section>

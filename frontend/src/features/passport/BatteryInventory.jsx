@@ -7,6 +7,7 @@ export default function BatteryInventory({ batteries, models, loading, error, on
   const currentYear = new Date().getUTCFullYear();
   const canRegister = role === 'manufacturer';
   const [filter, setFilter] = useState('');
+  const [inventoryModel, setInventoryModel] = useState('');
   const [modelId, setModelId] = useState('');
   const [serialNumber, setSerialNumber] = useState('');
   const [manufacturingYear, setManufacturingYear] = useState(String(currentYear));
@@ -16,10 +17,15 @@ export default function BatteryInventory({ batteries, models, loading, error, on
   const [existing, setExisting] = useState('');
   const model = models.find((entry) => entry.id === modelId);
   const modelById = new Map(models.map((entry) => [entry.id, entry]));
+  const inventoryModels = [...new Map(batteries.filter(({ modelId }) => modelId)
+    .map(({ modelId, modelName }) => [modelId, modelName ?? modelById.get(modelId)?.model ?? modelId]))]
+    .sort((a, b) => a[1].localeCompare(b[1]));
+  const activeFilter = inventoryModels.some(([id]) => id === inventoryModel) ? inventoryModel : '';
   const query = filter.trim().toLowerCase();
   const visible = batteries.filter((battery) => {
     const entry = modelById.get(battery.modelId);
-    return [battery.serialNumber, battery.batteryId, battery.modelId, entry?.model, entry?.manufacturer]
+    return (!activeFilter || battery.modelId === activeFilter) &&
+      [battery.serialNumber, battery.batteryId, battery.modelName, battery.modelId, entry?.model, entry?.manufacturer]
       .some((value) => value?.toLowerCase().includes(query));
   });
 
@@ -48,16 +54,22 @@ export default function BatteryInventory({ batteries, models, loading, error, on
     {error && <p className="message error" role="alert">{error}</p>}
     <div className={canRegister ? 'workspace-grid inventory-grid' : 'verification-view'}>
       <section className="panel">
-        <header className="panel-header"><h2>Battery inventory</h2><Search size={18} /></header>
+        <header className="panel-header"><h2>Battery inventory</h2><span className="tag">{loading ? 'Loading…' : `${visible.length} of ${batteries.length}`}</span></header>
         <div className="detail-body">
-          <label>Search batteries<input value={filter} onChange={(event) => setFilter(event.target.value)}
-            placeholder="Serial, model or passport ID" /></label>
+          <div className="inventory-filters">
+            <label><span><Search size={14} /> Search batteries</span><input value={filter} onChange={(event) => setFilter(event.target.value)}
+              placeholder="Serial, model or passport ID" /></label>
+            <label>Filter by model<select value={activeFilter} onChange={(event) => setInventoryModel(event.target.value)}>
+              <option value="">All models</option>
+              {inventoryModels.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            </select></label>
+          </div>
           {loading ? <p className="inventory-note" role="status">Loading batteries…</p>
             : visible.length ? <ul className="inventory-list">{visible.map((battery) => {
               const item = modelById.get(battery.modelId);
               return <li key={battery.batteryId}><button type="button" className="unit-row" onClick={() => onOpen(battery.batteryId)}>
                 <span><strong>{battery.serialNumber ?? battery.batteryId}</strong>
-                  <small>{item ? `${item.model} · ${item.revision}` : battery.modelId ?? 'Model unavailable'}</small></span>
+                  <small>{item ? `${item.model} · ${item.revision}` : battery.modelName ?? 'Model unavailable'}{battery.version ? ` · v${battery.version}` : ''}</small></span>
                 <span className="status">{battery.status.replaceAll('_', ' ')}</span>
               </button></li>;
             })}</ul> : <p className="inventory-note">{query ? 'No batteries match your search.' : 'No batteries registered yet.'}</p>}

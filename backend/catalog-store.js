@@ -28,13 +28,16 @@ export async function seedCatalog(pool) {
   }
 }
 
-export async function listModels(pool) {
-  const { rows } = await pool.query('SELECT data FROM battery_models ORDER BY model_key, revision_key');
+export async function listModels(pool, includeArchived = false) {
+  const { rows } = await pool.query(
+    'SELECT data FROM battery_models WHERE archived_at IS NULL OR $1::boolean ORDER BY model_key, revision_key',
+    [includeArchived],
+  );
   return rows.map(({ data }) => data);
 }
 
 export async function findModel(pool, id) {
-  const { rows: [row] } = await pool.query('SELECT data FROM battery_models WHERE id = $1', [id]);
+  const { rows: [row] } = await pool.query('SELECT data FROM battery_models WHERE id = $1 AND archived_at IS NULL', [id]);
   return row?.data;
 }
 
@@ -136,7 +139,7 @@ export async function importModels(pool, source, preview) {
   const rows = parseCatalogRows(source);
   return withTransaction(pool, async (client) => {
     await client.query("SELECT pg_advisory_xact_lock(hashtext('celltrace-catalog-import'))");
-    const existing = new Map((await listModels(client)).map(({ id, ...data }) =>
+    const existing = new Map((await listModels(client, true)).map(({ id, ...data }) =>
       [JSON.stringify([key(data.model), key(data.revision)]), data]));
     const summary = [];
     for (const { row, data } of rows) {
