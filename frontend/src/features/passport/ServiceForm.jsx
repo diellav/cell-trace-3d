@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
+import InspectionCopilot from './InspectionCopilot.jsx';
 
 export default function ServiceForm({ action, passport, selected, busy, error, reconcile, onClose, onSubmit }) {
   const dialog = useRef(null);
   const repair = action === 'repair';
   const [result, setResult] = useState('passed');
   const [locationType, setLocationType] = useState('component');
+  const [componentId, setComponentId] = useState(selected ?? '');
+  const [locationLabel, setLocationLabel] = useState('');
+  const [defectDescription, setDefectDescription] = useState('');
+  const [measurements, setMeasurements] = useState({ stateOfHealthPercent: '', measuredPackVoltageV: '', cycleCount: '' });
   const { components, defect_records: defects } = passport.data;
   const openDefects = defects.filter(({ status }) => status === 'open');
   const preferred = openDefects.find(({ componentId }) => componentId === selected) ?? openDefects[0];
@@ -41,12 +46,24 @@ export default function ServiceForm({ action, passport, selected, busy, error, r
     void onSubmit(action, values);
   }
 
+  function applyDraft(fields) {
+    const value = (key) => fields[key]?.value;
+    setLocationType(value('locationType') ?? 'unknown');
+    setComponentId(value('componentId') ?? '');
+    setLocationLabel(value('locationLabel') ?? (value('locationType') === 'pack' ? 'Battery pack' : ''));
+    setResult(value('result') ?? '');
+    setDefectDescription(value('defectDescription') ?? '');
+    setMeasurements({ stateOfHealthPercent: value('stateOfHealthPercent') ?? '',
+      measuredPackVoltageV: value('measuredPackVoltageV') ?? '', cycleCount: value('cycleCount') ?? '' });
+  }
+
   return <dialog ref={dialog} aria-labelledby="service-title"
     onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}
     className="service-dialog">
     <form onSubmit={submit}>
       <h2 id="service-title">{repair ? 'Record repair' : 'Add inspection'}</h2>
       <p>Record a service event for {passport.batteryId}.</p>
+      {!repair && <InspectionCopilot batteryId={passport.batteryId} disabled={Boolean(busy) || reconcile} onApply={applyDraft} />}
       <fieldset disabled={Boolean(busy)}>
         {repair ? <>
           <label>Open defect<select name="defectId" required defaultValue={preferred?.id ?? ''}>
@@ -64,21 +81,29 @@ export default function ServiceForm({ action, passport, selected, busy, error, r
             <option value="component">Known component</option><option value="area">Area</option>
             <option value="pack">Whole battery pack</option><option value="unknown">Unknown</option>
           </select></label>
-          {locationType === 'component' && <label>Component<select name="componentId" required defaultValue={selected}>
+          {locationType === 'component' && <label>Component<select name="componentId" required value={componentId}
+            onChange={(event) => setComponentId(event.target.value)}>
+            <option value="" disabled>Select component</option>
             {components.map(({ id }) => <option key={id}>{id}</option>)}
           </select></label>}
           {(locationType === 'area' || locationType === 'pack') && <label>{locationType === 'area' ? 'Area' : 'Pack label'}
-            <input name="locationLabel" required={locationType === 'area'} maxLength={120} placeholder={locationType === 'area' ? 'e.g. Main connector area' : 'Battery pack'} />
+            <input name="locationLabel" required={locationType === 'area'} maxLength={120} value={locationLabel}
+              onChange={(event) => setLocationLabel(event.target.value)} placeholder={locationType === 'area' ? 'e.g. Main connector area' : 'Battery pack'} />
           </label>}
-          <label>Result<select name="result" value={result} onChange={(event) => setResult(event.target.value)}><option value="passed">Passed</option>
+          <label>Result<select name="result" required value={result} onChange={(event) => setResult(event.target.value)}>
+            <option value="" disabled>Choose result</option><option value="passed">Passed</option>
             <option value="service-required">Service required</option></select></label>
           <div className="field-grid">
-            <label>Health (%)<input name="stateOfHealthPercent" type="number" min="0" max="100" step="0.01" /></label>
-            <label>Voltage (V)<input name="measuredPackVoltageV" type="number" min="0" max="1000" step="0.01" /></label>
-            <label>Cycle count<input name="cycleCount" type="number" min="0" max="1000000" /></label>
+            <label>Health (%)<input name="stateOfHealthPercent" type="number" min="0" max="100" step="0.01"
+              value={measurements.stateOfHealthPercent} onChange={(event) => setMeasurements({ ...measurements, stateOfHealthPercent: event.target.value })} /></label>
+            <label>Voltage (V)<input name="measuredPackVoltageV" type="number" min="0" max="1000" step="0.01"
+              value={measurements.measuredPackVoltageV} onChange={(event) => setMeasurements({ ...measurements, measuredPackVoltageV: event.target.value })} /></label>
+            <label>Cycle count<input name="cycleCount" type="number" min="0" max="1000000"
+              value={measurements.cycleCount} onChange={(event) => setMeasurements({ ...measurements, cycleCount: event.target.value })} /></label>
           </div>
           {result === 'service-required' && <label>Defect description
-            <textarea name="defectDescription" required maxLength={1000} rows={2} /></label>}
+            <textarea name="defectDescription" required maxLength={1000} rows={2} value={defectDescription}
+              onChange={(event) => setDefectDescription(event.target.value)} /></label>}
           <p className="muted">Inspection notes and evidence references are saved in the public passport registry. Do not enter confidential information or personal data.</p>
           <label>Evidence note <span className="muted">(optional, public)</span><textarea name="evidenceDescription" maxLength={500} rows={2} /></label>
           <label>Public evidence URL <span className="muted">(optional)</span><input name="evidenceUri" type="url" maxLength={1000} placeholder="https://…" /></label>

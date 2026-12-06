@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { BatteryCharging, Search } from 'lucide-react';
 import { passportApi } from '../../api/passports.js';
 import CatalogImport from './CatalogImport.jsx';
+import LabelIntake from './LabelIntake.jsx';
 
 export default function BatteryInventory({ batteries, models, loading, error, onOpen, onRegistered, onRefresh, role }) {
   const currentYear = new Date().getUTCFullYear();
@@ -78,6 +79,12 @@ export default function BatteryInventory({ batteries, models, loading, error, on
       {canRegister && <div className="side-column"><section className="panel">
         <header className="panel-header"><div><h2>Register battery</h2><p>Use the model code and serial on the unit label.</p></div><BatteryCharging size={20} /></header>
         <form className="detail-body registration-form" onSubmit={register}>
+          <LabelIntake models={models} onApply={(draft) => {
+            if (draft.modelId) setModelId(draft.modelId);
+            if (draft.serialNumber) setSerialNumber(draft.serialNumber);
+            if (draft.manufacturingYear) setManufacturingYear(String(draft.manufacturingYear));
+            setFormError(''); setExisting('');
+          }} />
           <fieldset disabled={busy || blocked || loading || !models.length}>
             {models[0] && <div className="model-summary"><span>Passport issuer</span><strong>{models[0].manufacturer}</strong></div>}
             <label>Battery model<select name="modelId" required value={modelId} onChange={(event) => {

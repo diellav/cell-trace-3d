@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { Activity, BatteryCharging, Boxes, Database, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Activity, ArrowLeft, BatteryCharging, Boxes, Database, RefreshCw, ShieldCheck } from 'lucide-react';
 import { passportApi, readerApi } from './api/passports.js';
 import BatteryInventory from './features/passport/BatteryInventory.jsx';
 import BatteryMap from './features/passport/BatteryMap.jsx';
@@ -9,6 +9,7 @@ import CorrectionForm from './features/passport/CorrectionForm.jsx';
 import { usePassport } from './features/passport/usePassport.js';
 import PassportReader from './features/passport/PassportReader.jsx';
 import ManufacturerAccess from './features/passport/ManufacturerAccess.jsx';
+import AIInsights from './features/passport/AIInsights.jsx';
 
 const views = [
   { id: 'batteries', title: 'Batteries', label: 'Batteries', Icon: BatteryCharging },
@@ -107,6 +108,7 @@ function PassportWorkspace({ batteryId, view }) {
   const { passport, state, busy, verification, error, notice, reconcile, reload, perform } = usePassport(batteryId);
   const [selectedId, setSelected] = useState(null);
   const [form, setForm] = useState(null);
+  const [hasInsights, setHasInsights] = useState(false);
   const data = passport?.data;
   const selected = selectedId ?? data?.components[0]?.id;
   const unavailable = state !== 'ready' || reconcile;
@@ -149,7 +151,9 @@ function PassportWorkspace({ batteryId, view }) {
         {state === 'empty' && <p className="message">This battery was not found. <a href="#batteries">Browse batteries</a></p>}
         {error && !form && <p role="alert" className="message error">{error}</p>}
         {notice && <p role="status" className="message success">{notice}</p>}
-        {view.id === 'passport' && <><PassportMetrics data={data} />
+        {passport && <AIInsights batteryId={batteryId} hidden={view.id !== 'passport'} onGenerated={() => setHasInsights(true)} />}
+        {view.id === 'passport' && <>
+        <PassportMetrics data={data} />
         <div className="workspace-grid">
           <div className="main-column">
             <BatteryMap battery={data?.battery} specifications={data?.technical_specifications}
@@ -171,7 +175,15 @@ function PassportWorkspace({ batteryId, view }) {
             </section>}
           </div>
         </div></>}
-        {view.id === 'history' && <div className="workspace-grid">
+        {view.id === 'history' && <>
+          <div className="history-return">
+            <button className="button secondary" onClick={() => {
+              window.location.hash = 'passport';
+              window.setTimeout(() => document.getElementById('ai-insights')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+            }}><ArrowLeft size={16} /> Back to AI Insights</button>
+            <span>{hasInsights ? 'Your generated summary stays open while you review the source records.' : 'Return to passport analysis.'}</span>
+          </div>
+          <div className="workspace-grid">
           <History data={data} onCorrect={(defect) => setForm({ action: 'correctDefect', defect })} />
           <div className="side-column">
             {data && <section className="panel detail-body"><label>Component
@@ -181,7 +193,7 @@ function PassportWorkspace({ batteryId, view }) {
             </label></section>}
             {componentDetails}
           </div>
-        </div>}
+        </div></>}
         {view.id === 'registry' && <div className="verification-view">
           <RegistryDetails passport={passport} verification={verification} disabled={unavailable} busy={busy}
             onVerify={() => void perform('verify')} />

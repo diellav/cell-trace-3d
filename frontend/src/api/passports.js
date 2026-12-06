@@ -36,6 +36,7 @@ async function request(path, body) {
 export const passportApi = {
   list: () => request(collection),
   models: () => request('/api/v1/battery-models'),
+  labelDraft: (labelText) => request('/api/v1/battery-models/label-draft', { labelText }),
   importModels: (csv, preview) => request('/api/v1/battery-models/import', { csv, preview }),
   read: (id) => request(passportPath(id)),
   register: (payload) => request(collection, payload),
@@ -43,6 +44,8 @@ export const passportApi = {
   repair: (id, payload) => request(`${passportPath(id)}/repairs`, payload),
   correctDefect: (id, defectId, payload) => request(`${passportPath(id)}/defects/${encodeURIComponent(defectId)}/corrections`, payload),
   verify: (id) => request(`${passportPath(id)}/verification`),
+  insights: (id) => request(`${passportPath(id)}/insights`, {}),
+  inspectionDraft: (id, note) => request(`${passportPath(id)}/inspection-draft`, { note }),
 };
 
 export const readerApi = {

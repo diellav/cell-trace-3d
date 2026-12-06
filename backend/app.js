@@ -9,6 +9,7 @@ import { findModel, importModels, listModels } from './catalog-store.js';
 import { mountIssuerSession } from './issuer-session.js';
 import { isIntegerInRange, isIsoDate, isSupportedServiceDate, isOnOrAfterDate, isValidDefectDescription,
   isValidInspectionResult, isValidManufacturingYear } from './input-validation.js';
+import { buildVersionDelta, generateInspectionDraft, generateLabelDraft, generatePassportInsights } from './ai-insights.js';
 
 class HttpError extends Error {
   constructor(status, code, message) {
@@ -134,6 +135,11 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
     if (typeof req.body?.preview !== 'boolean') throw new HttpError(400, 'invalid_request', 'Specify whether to preview the import.');
     res.json({ models: await importModels(pool, req.body.csv, req.body.preview) });
   });
+  app.post('/api/v1/battery-models/label-draft', requireIssuer, async (req, res) => {
+    const labelText = text(req.body?.labelText, 'labelText', { max: 4000 });
+    if (labelText.length < 8) throw new HttpError(400, 'invalid_request', 'Paste at least 8 characters from the battery label.');
+    res.json(await generateLabelDraft(labelText, await listModels(pool)));
+  });
 
   async function listPassports(_req, res, publicView = false) {
     const { rows } = await pool.query(`
@@ -251,6 +257,40 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
 
   app.get('/api/v1/passports/:batteryId', requireStaff, (req, res) => loadPassport(req, res, false));
   app.get('/api/v1/read/passports/:batteryId', (req, res) => loadPassport(req, res, true));
+
+  app.post('/api/v1/passports/:batteryId/insights', requireStaff, async (req, res) => {
+    const id = text(req.params.batteryId, 'batteryId', { max: 80 });
+    const result = await pool.query('SELECT * FROM passports WHERE battery_id = $1 AND archived_at IS NULL', [id]);
+    if (!result.rowCount) throw new HttpError(404, 'passport_not_found', 'No CellTrace passport exists for that battery ID.');
+    const row = result.rows[0];
+    if (!row.passport_tar_id) throw new HttpError(409, 'registry_reconciliation_required', 'Passport registration is not confirmed in the Registry.');
+    const current = await readRegistryPassport(registry, row.passport_tar_id, id);
+    const verification = await verifyRegistryPassport(registry, current);
+    const previousResult = await pool.query(`
+      SELECT version, payload FROM passport_versions
+      WHERE battery_id = $1 AND version < $2 ORDER BY version DESC LIMIT 1
+    `, [id, current.version]);
+    const previous = previousResult.rows[0];
+    const passport = { ...passportResponse({ ...row, registry_payload: current.data, registry_version: current.version,
+      registry_checksum: verification.checksum }, true), passportTarId: current.id };
+    const insights = await generatePassportInsights(passport);
+    res.json({ ...insights, delta: buildVersionDelta(current.data, previous?.payload, current.version, previous?.version ?? null),
+      generatedAt: new Date().toISOString() });
+  });
+
+  app.post('/api/v1/passports/:batteryId/inspection-draft', requireStaff, async (req, res) => {
+    const id = text(req.params.batteryId, 'batteryId', { max: 80 });
+    const note = text(req.body?.note, 'note', { max: 3000 });
+    if (note.length < 12) throw new HttpError(400, 'invalid_request', 'Write at least 12 characters describing the inspection.');
+    const result = await pool.query('SELECT * FROM passports WHERE battery_id = $1 AND archived_at IS NULL', [id]);
+    if (!result.rowCount) throw new HttpError(404, 'passport_not_found', 'No CellTrace passport exists for that battery ID.');
+    const row = result.rows[0];
+    if (!row.passport_tar_id) throw new HttpError(409, 'registry_reconciliation_required', 'Passport registration is not confirmed in the Registry.');
+    const current = await readRegistryPassport(registry, row.passport_tar_id, id);
+    await verifyRegistryPassport(registry, current);
+    const draft = await generateInspectionDraft(note, current.data);
+    res.json({ ...draft, batteryId: id, passportVersion: current.version, generatedAt: new Date().toISOString() });
+  });
 
   async function verifyPassport(req, res) {
     const id = text(req.params.batteryId, 'batteryId', { max: 80 });
@@ -410,20 +450,40 @@ async function updatePassport(pool, registry, battery, mutate) {
     const data = structuredClone(current.data);
     const action = await mutate(data);
     let next;
+    let verification;
     try {
       next = await registry.update(current.id, data);
-    } catch {
-      throw new HttpError(502, 'registry_write_uncertain', 'The Registry did not confirm the update. It may have created a new version; read the passport to reconcile before retrying.');
+      if (next.id !== current.id || next.version <= current.version) {
+        throw new Error('The Registry response did not advance the same TAR version.');
+      }
+      requirePassportShape(next.data);
+      verification = await verifyRegistryPassport(registry, next, data);
+    } catch (writeError) {
+      console.error(`Registry update response was not confirmed: ${writeError.message}`);
+      const confirmed = await confirmRegistryWrite(registry, current, data);
+      if (!confirmed) {
+        throw new HttpError(502, 'registry_write_uncertain', 'CellTrace could not confirm whether the Registry saved this event. Reload the passport to reconcile before retrying.');
+      }
+      next = confirmed.record;
+      verification = confirmed.verification;
     }
-    if (next.id !== current.id || next.version <= current.version) {
-      throw new HttpError(502, 'registry_version_not_advanced', 'The Registry did not return a new version for this passport.');
-    }
-    requirePassportShape(next.data);
-    const verification = await verifyRegistryPassport(registry, next, data);
     await savePassportSnapshot(client, next, verification);
     const saved = await client.query('SELECT * FROM passports WHERE battery_id = $1', [battery]);
     return { passport: passportResponse(saved.rows[0], true), action };
   });
+}
+
+async function confirmRegistryWrite(registry, current, expectedData) {
+  try {
+    const record = await registry.get(current.id);
+    if (record.id !== current.id || record.version <= current.version) return null;
+    requirePassportShape(record.data);
+    const verification = await verifyRegistryPassport(registry, record, expectedData);
+    return { record, verification };
+  } catch (error) {
+    console.error(`Registry update readback could not confirm the write: ${error.message}`);
+    return null;
+  }
 }
 
 async function lockRegistryWrites(client) {
