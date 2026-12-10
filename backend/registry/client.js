@@ -60,9 +60,13 @@ export class RegistryClient {
     return this.request('PUT', `api/v1/TAR/${encodeURIComponent(requireTarId(id))}`, payload);
   }
 
+  getVersion(id, version) {
+    return this.request('GET', `api/v1/TAR/version/${encodeURIComponent(`${requireTarId(id)}:${version}`)}`);
+  }
+
   async verifyVersion(record, expectedData) {
     const versionId = encodeURIComponent(`${requireTarId(record.id)}:${record.version}`);
-    const version = await this.request('GET', `api/v1/TAR/version/${versionId}`);
+    const version = await this.getVersion(record.id, record.version);
     const raw = await this.request('GET', `api/v1/TAR/version/raw/${versionId}`);
     if (typeof raw !== 'string') {
       throw new Error('Registry raw version did not contain the original JSON text.');

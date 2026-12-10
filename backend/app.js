@@ -1,6 +1,7 @@
 import express from 'express';
 import { randomUUID } from 'node:crypto';
 import { RegistryClient, requireTarId } from './registry/client.js';
+import { checkTarAnchor } from './registry/anchor.js';
 import { batteryId as demoBatteryId, buildPassports } from './registry/fixtures.js';
 import { passportResponse, savePassportSnapshot } from './passport-store.js';
 import { withTransaction } from './db.js';
@@ -95,7 +96,8 @@ function requirePassportShape(data) {
   return data;
 }
 
-export function createApp({ pool, registry, profileTarId, corsOrigin = process.env.CORS_ORIGIN }) {
+export function createApp({ pool, registry, profileTarId, chainRpcUrl = process.env.CELLTRACE_CHAIN_RPC_URL,
+  corsOrigin = process.env.CORS_ORIGIN }) {
   const app = express();
   app.disable('x-powered-by');
   app.use((req, res, next) => {
@@ -310,15 +312,28 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
     if (!result.rowCount) throw new HttpError(404, 'passport_not_found', 'No CellTrace passport exists for that battery ID.');
     const row = result.rows[0];
     if (!row.passport_tar_id) throw new HttpError(409, 'registry_reconciliation_required', `Passport registration is ${row.registration_status}; no confirmed TAR ID is available yet.`);
-    const record = await readRegistryPassport(registry, row.passport_tar_id, id);
+    const requestedVersion = req.query.version === undefined ? null : Number(req.query.version);
+    if (requestedVersion !== null &&
+        (typeof req.query.version !== 'string' || !/^\d+$/u.test(req.query.version)
+          || !Number.isSafeInteger(requestedVersion) || requestedVersion < 1 || requestedVersion > row.registry_version)) {
+      throw new HttpError(400, 'invalid_version', 'Choose an existing passport version.');
+    }
+    const record = await readRegistryPassport(registry, row.passport_tar_id, id, requestedVersion);
     const verification = await verifyRegistryPassport(registry, record);
-    await withTransaction(pool, async (client) => savePassportSnapshot(client, record, verification));
+    const anchor = await checkTarAnchor(record, verification.checksum, chainRpcUrl);
+    if (requestedVersion === null) await withTransaction(pool, async (client) => savePassportSnapshot(client, record, verification));
     res.json({
       batteryId: id,
       passportTarId: record.id,
       version: record.version,
       checksum: verification.checksum,
       verified: true,
+      anchor,
+      summary: {
+        inspections: record.data.inspection_history.length,
+        repairs: record.data.maintenance_history.length,
+        openDefects: record.data.defect_records.filter(({ status }) => status === 'open').length,
+      },
       verification: 'Registry API version and raw payload checksum match.',
     });
   }
@@ -503,17 +518,17 @@ async function lockRegistryWrites(client) {
   await client.query("SELECT pg_advisory_xact_lock(hashtext('celltrace-registry-writes'))");
 }
 
-async function readRegistryPassport(registry, id, batteryId) {
+async function readRegistryPassport(registry, id, batteryId, version = null) {
   try {
-    const record = await registry.get(id);
+    const record = version === null ? await registry.get(id) : await registry.getVersion(id, version);
     requirePassportShape(record.data);
-    if (record.id !== id || record.data.battery.id !== batteryId) {
+    if (record.id !== id || record.data.battery.id !== batteryId || (version !== null && record.version !== version)) {
       throw new Error('The Registry returned a different passport identity.');
     }
     return record;
   } catch (error) {
     console.error(`Registry passport read failed: ${error.message}`);
-    throw new HttpError(502, 'registry_read_failed', 'CellTrace could not read the latest passport from the Registry.');
+    throw new HttpError(502, 'registry_read_failed', 'CellTrace could not read the requested passport version from the Registry.');
   }
 }
 
