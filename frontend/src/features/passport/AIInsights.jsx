@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, FileDown, FileSearch, Eye, EyeOff, Sparkles } from 'lucide-react';
 import { passportApi } from '../../api/passports.js';
 
-export default function AIInsights({ batteryId, hidden = false, onGenerated }) {
+export default function AIInsights({ batteryId, version, hidden = false, onGenerated }) {
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [collapsed, setCollapsed] = useState(false);
+  const outdated = result && result.facts.registry.version < version;
 
   async function generate() {
     setBusy(true);
@@ -19,8 +20,8 @@ export default function AIInsights({ batteryId, hidden = false, onGenerated }) {
   return <section id="ai-insights" className="panel ai-insights" aria-labelledby="ai-insights-title" hidden={hidden}>
     <header className="ai-header">
       <div className="ai-brand"><span className="ai-mark"><Sparkles size={21} /></span><div>
-        <span className="ai-eyebrow">PASSPORT INTELLIGENCE</span><h2 id="ai-insights-title">AI Insights</h2>
-        <p>Verified facts, clear gaps and service history in one view.</p>
+        <h2 id="ai-insights-title">AI Insights</h2>
+        <p>Review service history and gaps in the passport.</p>
       </div></div>
       <div className="ai-header-actions">
         <button className="button ai-collapse" aria-expanded={!collapsed} aria-controls="ai-insights-content"
@@ -34,6 +35,7 @@ export default function AIInsights({ batteryId, hidden = false, onGenerated }) {
     </header>
     <div id="ai-insights-content" className="ai-content" hidden={collapsed}>
     {error && <p className="message error" role="alert">{error}</p>}
+    {outdated && <p className="message warning" role="status">This analysis covers passport v{result.facts.registry.version}. Refresh analysis for v{version}.</p>}
     {!result ? <p className="ai-intro">Generate a source-linked review of the latest inspection, open defects, repairs, recorded measurements and missing documentation.</p> : <div className="ai-result">
       <div className="ai-summary"><span className="tag version">Passport v{result.facts.registry.version}</span>
         <p>{result.insight.summary}</p>

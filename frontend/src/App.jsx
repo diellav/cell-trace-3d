@@ -1,15 +1,16 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { Activity, ArrowLeft, BatteryCharging, Boxes, Database, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Activity, ArrowLeft, ArrowUpRight, BatteryCharging, Boxes, ChevronRight, ClipboardList, RefreshCw, ShieldCheck, Wrench } from 'lucide-react';
 import { passportApi, readerApi } from './api/passports.js';
 import BatteryInventory from './features/passport/BatteryInventory.jsx';
 import BatteryMap from './features/passport/BatteryMap.jsx';
-import { ComponentDetails, History, PassportMetrics, RegistryDetails } from './features/passport/PassportDetails.jsx';
+import { ComponentDetails, History, PassportOverview, RegistryDetails } from './features/passport/PassportDetails.jsx';
 import ServiceForm from './features/passport/ServiceForm.jsx';
 import CorrectionForm from './features/passport/CorrectionForm.jsx';
 import { usePassport } from './features/passport/usePassport.js';
 import PassportReader from './features/passport/PassportReader.jsx';
 import ManufacturerAccess from './features/passport/ManufacturerAccess.jsx';
 import AIInsights from './features/passport/AIInsights.jsx';
+import WorkspaceSidebar from './features/passport/WorkspaceSidebar.jsx';
 
 const views = [
   { id: 'batteries', title: 'Batteries', label: 'Batteries', Icon: BatteryCharging },
@@ -29,7 +30,9 @@ export default function App() {
   const mode = new URL(window.location.href).searchParams;
   const readerId = mode.get('battery');
   if (readerId && mode.get('view') === 'reader') {
-    return <PassportReader key={readerId} batteryId={readerId} />;
+    return <ManufacturerAccess allowAnonymous>{(session) =>
+      <PassportReader key={readerId} batteryId={readerId} session={session} />}
+    </ManufacturerAccess>;
   }
   return <ManufacturerAccess>{(session) => <ManufacturerWorkspace {...session} />}</ManufacturerAccess>;
 }
@@ -42,6 +45,9 @@ function ManufacturerWorkspace({ user, signOut, busy, error }) {
   const [loading, setLoading] = useState(true);
   const [inventoryError, setInventoryError] = useState('');
   const reader = user.role === 'reader';
+  const inspector = user.role === 'inspector';
+  const homeLabel = reader ? 'Passports' : inspector ? 'Service workspace' : 'Inventory';
+  const currentBattery = batteries.find((battery) => battery.batteryId === batteryId);
 
   async function loadInventory() {
     setLoading(true);
@@ -75,36 +81,36 @@ function ManufacturerWorkspace({ user, signOut, busy, error }) {
     }
     window.history.replaceState(null, '', url);
     setBatteryId(id);
-    window.location.hash = 'passport';
+    window.location.hash = inspector ? 'history' : 'passport';
   }
 
-  return <div className="shell">
-    <aside className="sidebar">
-      <a className="brand" href="#batteries"><span><BatteryCharging size={23} /></span><strong>CellTrace<small> 3D</small></strong></a>
-      <nav aria-label="Workspace">
-        {(reader ? views.slice(0, 1) : views).map(({ id, label, Icon }) => <a key={id} href={`#${id}`}
-          aria-current={view.id === id ? 'page' : undefined}><Icon size={17} /> {label}</a>)}
-      </nav>
-      <div className="sidebar-footer"><Database size={16} /> {user.username} · {user.role}</div>
-      <button className="button secondary" disabled={busy} onClick={() => void signOut()}>Sign out</button>
-    </aside>
+  return <div className="shell" data-workspace={user.role}>
+    <WorkspaceSidebar homeHref="#batteries" homeLabel={homeLabel} homeActive={reader || view.id === 'batteries'}
+      current={!reader && batteryId ? { href: inspector ? '#history' : '#passport', label: currentBattery?.serialNumber ?? 'Selected battery' } : null}
+      user={user} busy={busy} signOut={signOut} />
     <main>
       {error && <p className="message error" role="alert">{error}</p>}
       {reader || view.id === 'batteries' ? <>
-        <header className="topbar"><span>Batteries</span>
-          <button className="button secondary" disabled={loading} onClick={() => void loadInventory()}><RefreshCw size={16} /> Reload</button>
+        <header className="topbar">
+          <nav className="crumbs" aria-label="Breadcrumb"><span aria-current="page">{reader ? 'Passports' : inspector ? 'Service' : 'Inventory'}</span></nav>
+          <button className="button secondary sm" disabled={loading} onClick={() => void loadInventory()}><RefreshCw size={15} /> Reload</button>
         </header>
         <div className="workspace"><BatteryInventory batteries={batteries} models={models} loading={loading}
           error={inventoryError} onOpen={openBattery} onRegistered={({ batteryId: id }) => openBattery(id)}
           onRefresh={loadInventory} role={user.role} /></div>
-      </> : batteryId ? <PassportWorkspace key={batteryId} batteryId={batteryId} view={view} />
-        : <div className="workspace"><h1>{view.title}</h1><p className="message">Select a battery to open this view.</p>
-          <a className="button primary" href="#batteries">Browse batteries</a></div>}
+      </> : batteryId ? <PassportWorkspace key={batteryId} batteryId={batteryId} view={view} inspector={inspector} homeLabel={homeLabel} />
+        : <div className="workspace">
+          <section className="empty-state">
+            <h1>No battery open</h1>
+            <p className="muted">Choose a battery from the inventory to see its passport, service history and registry verification.</p>
+            <a className="button primary" href="#batteries">Browse batteries</a>
+          </section>
+        </div>}
     </main>
   </div>;
 }
 
-function PassportWorkspace({ batteryId, view }) {
+function PassportWorkspace({ batteryId, view, inspector, homeLabel }) {
   const { passport, state, busy, verification, error, notice, reconcile, reload, perform } = usePassport(batteryId);
   const [selectedId, setSelected] = useState(null);
   const [form, setForm] = useState(null);
@@ -112,12 +118,15 @@ function PassportWorkspace({ batteryId, view }) {
   const data = passport?.data;
   const selected = selectedId ?? data?.components[0]?.id;
   const unavailable = state !== 'ready' || reconcile;
+  const openDefects = data?.defect_records.filter(({ status }) => status === 'open').length ?? 0;
+  const serial = data?.battery.serialNumber ?? batteryId;
   const readerUrl = new URL(window.location.pathname, window.location.origin);
   readerUrl.searchParams.set('view', 'reader');
   readerUrl.searchParams.set('battery', batteryId);
   readerUrl.searchParams.set('from', 'workspace');
   readerUrl.searchParams.set('section', view.id);
   const componentDetails = <ComponentDetails data={data} selected={selected} disabled={unavailable || Boolean(busy)}
+    showActions={!inspector || view.id !== 'history'}
     onCorrect={(defect) => setForm({ action: 'correctDefect', defect })}
     onInspect={() => setForm('inspect')} onRepair={() => setForm('repair')} />;
 
@@ -129,31 +138,44 @@ function PassportWorkspace({ batteryId, view }) {
   }
 
   return <>
-      <header className="topbar"><span>{view.title}</span>
-        <div className="workspace-actions">
-          {passport && <a className="button primary" href={readerUrl.href}>Open reader view</a>}
-          <button className="button secondary" onClick={() => void reload()} disabled={Boolean(busy)}>
-            <RefreshCw size={16} /> {busy === 'reload' ? 'Loading…' : 'Reload'}
-          </button>
-        </div>
+      <header className="topbar">
+        <nav className="crumbs" aria-label="Breadcrumb">
+          <a href="#batteries">{homeLabel}</a><ChevronRight size={13} aria-hidden="true" />
+          {view.id === 'passport' ? <span>{serial}</span> : <a href="#passport">{serial}</a>}<ChevronRight size={13} aria-hidden="true" />
+          <span aria-current="page">{view.label}</span>
+        </nav>
+        {passport && <a className="button primary sm" href={readerUrl.href}>
+          Open reader view <ArrowUpRight size={15} aria-hidden="true" />
+        </a>}
       </header>
-      <div className="workspace">
+      <div className="workspace passport-workspace">
         <section className="hero" aria-labelledby="battery-title">
-          <div><span className="eyebrow">{view.id === 'passport' ? 'DIGITAL PRODUCT PASSPORT' : data?.battery.serialNumber ?? 'BATTERY PASSPORT'}</span>
-            <h1 id="battery-title">{view.id === 'passport' ? data?.battery.serialNumber ?? 'Battery passport' : view.title}</h1>
-            <p>{view.id === 'passport'
-              ? data ? `${data.battery.model} · ${data.battery.manufacturer} · Simulated battery` : 'Battery identification and specifications'
-              : view.id === 'history' ? 'Review service events or record an intervention.' : 'Review the passport record stored in Compellio.'}</p>
+          <div>
+            <h1 id="battery-title">{serial}</h1>
+            <p>{data ? `${data.battery.model}${data.battery.modelRevision ? ` ${data.battery.modelRevision}` : ''} · ${data.battery.manufacturer}` : 'Loading battery identity…'}</p>
           </div>
-          {passport && <span className="tag version">Passport v{passport.registryVersion}</span>}
+          {passport && <div className="hero-meta">
+            <span className="tag version">Passport v{passport.registryVersion}</span>
+            <span className="status" data-status={passport.verified && !reconcile ? 'registry-verified' : 'check-required'}>
+              {passport.verified && !reconcile ? 'registry verified' : 'check required'}</span>
+            {openDefects > 0 && <span className="status" data-status="open">{openDefects} open {openDefects === 1 ? 'defect' : 'defects'}</span>}
+            {data?.battery.simulated && <span className="tag">Simulated battery</span>}
+          </div>}
         </section>
+        <div className="view-tabs" role="navigation" aria-label="Passport sections">
+          {views.slice(1).map(({ id, label, Icon }) => <a key={id} href={`#${id}`}
+            aria-current={view.id === id ? 'page' : undefined}><Icon size={16} /> {label}</a>)}
+        </div>
         {state === 'loading' && <p role="status" className="message">Loading the passport from CellTrace API…</p>}
-        {state === 'empty' && <p className="message">This battery was not found. <a href="#batteries">Browse batteries</a></p>}
+        {state === 'empty' && <p className="message">This battery was not found. <a href="#batteries"><u>Browse batteries</u></a></p>}
         {error && !form && <p role="alert" className="message error">{error}</p>}
+        {!form && (state === 'error' || reconcile) &&
+          <button className="button secondary sm passport-retry" type="button" disabled={Boolean(busy)} onClick={() => void reload()}>
+            <RefreshCw size={15} /> {busy === 'reload' ? 'Checking…' : 'Check latest passport'}
+          </button>}
         {notice && <p role="status" className="message success">{notice}</p>}
-        {passport && <AIInsights batteryId={batteryId} hidden={view.id !== 'passport'} onGenerated={() => setHasInsights(true)} />}
         {view.id === 'passport' && <>
-        <PassportMetrics data={data} />
+        {data && <PassportOverview data={data} />}
         <div className="workspace-grid">
           <div className="main-column">
             <BatteryMap battery={data?.battery} specifications={data?.technical_specifications}
@@ -161,28 +183,26 @@ function PassportWorkspace({ batteryId, view }) {
           </div>
           <div className="side-column">
             {componentDetails}
-            {data && <section className="panel identity">
-              <header className="panel-header"><h2>Battery identity</h2></header>
-              <dl className="detail-body"><dt>Serial</dt><dd>{data.battery.serialNumber}</dd>
-                <dt>CellTrace ID</dt><dd className="mono">{data.battery.id}</dd>
-                {data.battery.modelRevision && <><dt>Model revision</dt><dd>{data.battery.modelRevision}</dd></>}
-                <dt>Category</dt><dd>{data.battery.category}</dd>
-                <dt>Chemistry</dt><dd>{data.technical_specifications.chemistry}</dd>
-                <dt>Configuration</dt><dd>{data.technical_specifications.configuration ?? 'Not documented'}</dd>
-                {data.battery.manufacturingDate && <><dt>Manufactured</dt><dd>{data.battery.manufacturingDate}</dd></>}
-                {data.battery.manufacturingYear && <><dt>Manufacturing year</dt><dd>{data.battery.manufacturingYear}</dd></>}
-              </dl>
-            </section>}
           </div>
         </div></>}
+        {passport && <AIInsights batteryId={batteryId} version={passport.registryVersion}
+          hidden={view.id !== 'passport'} onGenerated={() => setHasInsights(true)} />}
         {view.id === 'history' && <>
-          <div className="history-return">
-            <button className="button secondary" onClick={() => {
+          {inspector && data && <div className="service-toolbar">
+            <div><strong>Service actions</strong><span>{openDefects ? `${openDefects} open ${openDefects === 1 ? 'defect' : 'defects'}` : 'No open defects'}</span></div>
+            <div className="workspace-actions">
+              <button className="button primary sm" disabled={unavailable || Boolean(busy)} onClick={() => setForm('inspect')}>
+                <ClipboardList size={16} /> Add inspection</button>
+              <button className="button secondary sm" disabled={unavailable || Boolean(busy) || !openDefects} onClick={() => setForm('repair')}>
+                <Wrench size={16} /> Record repair</button>
+            </div>
+          </div>}
+          {hasInsights && <div className="history-return">
+            <button className="button ghost sm" onClick={() => {
               window.location.hash = 'passport';
               window.setTimeout(() => document.getElementById('ai-insights')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
-            }}><ArrowLeft size={16} /> Back to AI Insights</button>
-            <span>{hasInsights ? 'Your generated summary stays open while you review the source records.' : 'Return to passport analysis.'}</span>
-          </div>
+            }}><ArrowLeft size={15} /> Back to AI Insights</button>
+          </div>}
           <div className="workspace-grid">
           <History data={data} onCorrect={(defect) => setForm({ action: 'correctDefect', defect })} />
           <div className="side-column">

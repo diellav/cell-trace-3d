@@ -35,6 +35,9 @@ async function request(path, body) {
 
 export const passportApi = {
   list: () => request(collection),
+  archived: () => request(`${collection}/archived`),
+  archive: (id) => request(`${passportPath(id)}/archive`, {}),
+  restore: (id) => request(`${passportPath(id)}/restore`, {}),
   models: () => request('/api/v1/battery-models'),
   labelDraft: (labelText) => request('/api/v1/battery-models/label-draft', { labelText }),
   importModels: (csv, preview) => request('/api/v1/battery-models/import', { csv, preview }),

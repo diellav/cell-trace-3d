@@ -63,7 +63,7 @@ function makeNextSteps({ latest, openDefects, data }) {
   return steps;
 }
 
-export function buildVersionDelta(current, previous, currentVersion, previousVersion) {
+export function buildVersionDelta(current, previous, currentVersion, previousVersion, { includeDescriptions = true } = {}) {
   if (!previous) return { available: false, currentVersion, previousVersion: null, changes: [] };
   const changes = [];
   const priorInspectionIds = new Set(previous.inspection_history.map(({ id }) => id));
@@ -72,25 +72,26 @@ export function buildVersionDelta(current, previous, currentVersion, previousVer
   const priorDefects = new Map(previous.defect_records.map((item) => [item.id, item]));
   for (const item of current.defect_records) {
     const old = priorDefects.get(item.id);
-    if (!old) changes.push({ type: 'defect', id: item.id, label: `Defect added: ${item.description}.` });
-    else if (old.status !== item.status) changes.push({ type: 'defect-status', id: item.id, label: `${item.id} changed from ${old.status} to ${item.status}.` });
+    if (!old) changes.push({ type: 'defect', id: item.id, label: includeDescriptions && item.description ? `Defect added: ${item.description}.` : 'Defect recorded.' });
+    else if (old.status !== item.status) changes.push({ type: 'defect-status', id: item.id, label: `${item.id} changed from ${old.status.replaceAll('-', ' ')} to ${item.status.replaceAll('-', ' ')}.` });
   }
   const priorRepairIds = new Set(previous.maintenance_history.map(({ id }) => id));
   for (const item of current.maintenance_history.filter(({ id }) => !priorRepairIds.has(id))) {
-    changes.push({ type: 'repair', id: item.id, label: `Repair recorded: ${item.description}.` });
+    changes.push({ type: 'repair', id: item.id, label: includeDescriptions && item.description ? `Repair recorded: ${item.description}.` : 'Repair recorded.' });
   }
-  const latestInspection = (items) => [...items].sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')))[0];
+  const latestInspection = (items) => items.reduce((latest, item) => !latest || item.date >= latest.date ? item : latest, null);
   const oldInspection = latestInspection(previous.inspection_history);
   const newInspection = latestInspection(current.inspection_history);
-  for (const [key, title] of [['stateOfHealthPercent', 'State of health'], ['measuredPackVoltageV', 'Pack voltage'], ['cycleCount', 'Cycle count']]) {
+  for (const [key, title, unit] of [['stateOfHealthPercent', 'State of health', '%'], ['measuredPackVoltageV', 'Pack voltage', ' V'], ['cycleCount', 'Cycle count', ' cycles']]) {
     const before = oldInspection?.[key] ?? null;
     const after = newInspection?.[key] ?? null;
-    if (before !== after && after != null) changes.push({ type: 'measurement', id: newInspection?.id, label: `${title} updated: ${before ?? 'not recorded'} → ${after}.` });
+    if (before !== after && after != null) changes.push({ type: 'measurement', id: newInspection?.id,
+      label: `${title} updated: ${before == null ? 'not recorded' : `${before}${unit}`} → ${after}${unit}.` });
   }
   const previousSpecs = previous.technical_specifications ?? {};
   const currentSpecs = current.technical_specifications ?? {};
   for (const [key, title] of [['chemistry', 'Chemistry'], ['nominalVoltageV', 'Nominal voltage'],
-    ['capacityAh', 'Capacity'], ['configuration', 'Cell configuration']]) {
+    ['capacityAh', 'Capacity'], ['energyWh', 'Rated energy'], ['configuration', 'Cell configuration']]) {
     const before = previousSpecs[key] ?? null;
     const after = currentSpecs[key] ?? null;
     if (before !== after && after != null) changes.push({ type: 'specification', label: `${title} updated: ${before ?? 'not recorded'} → ${after}.` });
