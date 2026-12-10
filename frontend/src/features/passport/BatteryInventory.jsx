@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BatteryCharging, Search } from 'lucide-react';
+import { Archive, ArrowUpRight, BatteryCharging, RotateCcw, Search } from 'lucide-react';
 import { passportApi } from '../../api/passports.js';
 import CatalogImport from './CatalogImport.jsx';
 import LabelIntake from './LabelIntake.jsx';
@@ -16,19 +16,62 @@ export default function BatteryInventory({ batteries, models, loading, error, on
   const [blocked, setBlocked] = useState(false);
   const [formError, setFormError] = useState('');
   const [existing, setExisting] = useState('');
+  const [archived, setArchived] = useState(null);
+  const [management, setManagement] = useState('register');
+  const [archivePending, setArchivePending] = useState(null);
+  const [archiveBusy, setArchiveBusy] = useState(false);
+  const [archiveError, setArchiveError] = useState('');
+  const [archiveNotice, setArchiveNotice] = useState('');
+  const inventory = archived ?? batteries;
   const model = models.find((entry) => entry.id === modelId);
   const modelById = new Map(models.map((entry) => [entry.id, entry]));
-  const inventoryModels = [...new Map(batteries.filter(({ modelId }) => modelId)
+  const inventoryModels = [...new Map(inventory.filter(({ modelId }) => modelId)
     .map(({ modelId, modelName }) => [modelId, modelName ?? modelById.get(modelId)?.model ?? modelId]))]
     .sort((a, b) => a[1].localeCompare(b[1]));
   const activeFilter = inventoryModels.some(([id]) => id === inventoryModel) ? inventoryModel : '';
   const query = filter.trim().toLowerCase();
-  const visible = batteries.filter((battery) => {
+  const visible = inventory.filter((battery) => {
     const entry = modelById.get(battery.modelId);
     return (!activeFilter || battery.modelId === activeFilter) &&
       [battery.serialNumber, battery.batteryId, battery.modelName, battery.modelId, entry?.model, entry?.manufacturer]
       .some((value) => value?.toLowerCase().includes(query));
   });
+
+  const needReview = batteries.filter(({ status }) => status !== 'registered').length;
+  const inspector = role === 'inspector';
+  const heading = canRegister ? 'Battery inventory' : inspector ? 'Service workspace' : 'Find a passport';
+
+  async function showArchived() {
+    setArchiveBusy(true);
+    setArchiveError('');
+    try {
+      setArchived((await passportApi.archived()).batteries);
+      setInventoryModel('');
+      setArchivePending(null);
+    } catch (failure) {
+      setArchiveError(failure.message);
+    } finally {
+      setArchiveBusy(false);
+    }
+  }
+
+  async function changeArchive(battery) {
+    const restore = archived !== null;
+    setArchiveBusy(true);
+    setArchiveError('');
+    setArchiveNotice('');
+    try {
+      await passportApi[restore ? 'restore' : 'archive'](battery.batteryId);
+      setArchivePending(null);
+      setArchiveNotice(restore ? 'Battery restored to active inventory.' : 'Battery archived. You can restore it from Archived.');
+      if (restore) setArchived((entries) => entries.filter(({ batteryId }) => batteryId !== battery.batteryId));
+      await onRefresh();
+    } catch (failure) {
+      setArchiveError(failure.message);
+    } finally {
+      setArchiveBusy(false);
+    }
+  }
 
   async function register(event) {
     event.preventDefault();
@@ -48,36 +91,77 @@ export default function BatteryInventory({ batteries, models, loading, error, on
   }
 
   return <>
-    <section className="hero"><div><span className="eyebrow">{role.toUpperCase()} WORKSPACE</span><h1>Batteries</h1>
-      <p>{canRegister ? 'Register a battery from your product line, then open its passport for a buyer or recycler.'
-        : role === 'inspector' ? 'Find a registered battery to view and record service events.'
-        : 'Find a registered battery to read its service history and verify its passport.'}</p></div></section>
+    <section className="hero inventory-hero"><div><h1>{heading}</h1>
+      {inspector && <p>Open a battery to review its history or record service.</p>}</div>
+      {canRegister && needReview > 0 && <span className="status" data-status="check-required">{needReview} need review</span>}
+    </section>
     {error && <p className="message error" role="alert">{error}</p>}
-    <div className={canRegister ? 'workspace-grid inventory-grid' : 'verification-view'}>
-      <section className="panel">
-        <header className="panel-header"><h2>Battery inventory</h2><span className="tag">{loading ? 'Loading…' : `${visible.length} of ${batteries.length}`}</span></header>
+    <div className={canRegister ? 'workspace-grid inventory-grid' : 'inventory-wide'}>
+      <section className="panel inventory-panel">
+        <header className="panel-header inventory-panel-header"><div><h2>{inspector ? 'Batteries for service' : canRegister ? 'Batteries' : 'Passports'}</h2>
+          <p>{loading ? 'Loading…' : `${visible.length}${visible.length !== inventory.length ? ` of ${inventory.length}` : ''} shown`}</p></div>
+          {canRegister && <div className="inventory-tabs" role="group" aria-label="Inventory status">
+            <button type="button" disabled={archiveBusy} aria-pressed={archived === null} onClick={() => {
+              setArchived(null); setInventoryModel(''); setArchivePending(null); setArchiveError('');
+            }}>Active</button>
+            <button type="button" disabled={archiveBusy} aria-pressed={archived !== null}
+              onClick={() => void showArchived()}>Archived</button>
+          </div>}
+        </header>
         <div className="detail-body">
+          {archiveError && <p className="message error" role="alert">{archiveError}</p>}
+          {archiveNotice && <p className="message success" role="status">{archiveNotice}</p>}
           <div className="inventory-filters">
             <label><span><Search size={14} /> Search batteries</span><input value={filter} onChange={(event) => setFilter(event.target.value)}
               placeholder="Serial, model or passport ID" /></label>
-            <label>Filter by model<select value={activeFilter} onChange={(event) => setInventoryModel(event.target.value)}>
+            <label>Filter by model<select className="catalog-select" value={activeFilter} onChange={(event) => setInventoryModel(event.target.value)}>
               <option value="">All models</option>
               {inventoryModels.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
             </select></label>
           </div>
           {loading ? <p className="inventory-note" role="status">Loading batteries…</p>
-            : visible.length ? <ul className="inventory-list">{visible.map((battery) => {
+            : visible.length ? <><div className="inventory-table-head" aria-hidden="true">
+              <span>Serial</span><span>Model</span><span>Actions</span>
+            </div><ul className="inventory-list">{visible.map((battery) => {
               const item = modelById.get(battery.modelId);
-              return <li key={battery.batteryId}><button type="button" className="unit-row" onClick={() => onOpen(battery.batteryId)}>
-                <span><strong>{battery.serialNumber ?? battery.batteryId}</strong>
-                  <small>{item ? `${item.model} · ${item.revision}` : battery.modelName ?? 'Model unavailable'}{battery.version ? ` · v${battery.version}` : ''}</small></span>
-                <span className="status">{battery.status.replaceAll('_', ' ')}</span>
-              </button></li>;
-            })}</ul> : <p className="inventory-note">{query ? 'No batteries match your search.' : 'No batteries registered yet.'}</p>}
+              const restore = archived !== null;
+              const serial = battery.serialNumber ?? battery.batteryId;
+              return <li key={battery.batteryId} className="inventory-entry"><div className="inventory-entry-row">
+                <div className="unit-main"><strong>{serial}</strong>
+                  {!restore && battery.status !== 'registered' && <span className="status" data-status={battery.status}>{battery.status.replaceAll('_', ' ')}</span>}
+                </div>
+                <div className="unit-model"><span>{item?.model ?? battery.modelName ?? 'Model unavailable'}</span>
+                  {item && <small>{item.revision}</small>}</div>
+                <div className="inventory-row-actions">
+                  {!restore && <button type="button" className="button sm inventory-open" aria-label={`Open ${serial}`}
+                    onClick={() => onOpen(battery.batteryId)}>{inspector ? 'View service' : 'Open'} <ArrowUpRight size={15} /></button>}
+                  {canRegister && (restore || battery.status === 'registered') && <button type="button"
+                    className={`button ghost sm inventory-action ${restore ? '' : 'inventory-archive'}`}
+                    disabled={archiveBusy} aria-label={`${restore ? 'Restore' : 'Archive'} ${serial}`}
+                    title={restore ? undefined : 'Archive battery'}
+                    onClick={() => restore ? void changeArchive(battery) : setArchivePending(battery.batteryId)}>
+                    {restore ? <><RotateCcw size={15} /> Restore</> : <Archive size={16} />}
+                  </button>}
+                </div>
+                </div>
+                {archivePending === battery.batteryId && <div className="inventory-confirm">
+                  <p>Archive <strong>{battery.serialNumber ?? battery.batteryId}</strong>? Its CellTrace link will be unavailable until restored.</p>
+                  <div>
+                    <button type="button" className="button secondary sm" disabled={archiveBusy} onClick={() => setArchivePending(null)}>Cancel</button>
+                    <button type="button" className="button primary sm" disabled={archiveBusy} onClick={() => void changeArchive(battery)}>Archive battery</button>
+                  </div>
+                </div>}
+              </li>;
+            })}</ul></> : <p className="inventory-note">{query || activeFilter ? 'No batteries match your filters.' : archived ? 'No archived batteries.' : 'No batteries registered yet.'}</p>}
         </div>
       </section>
-      {canRegister && <div className="side-column"><section className="panel">
-        <header className="panel-header"><div><h2>Register battery</h2><p>Use the model code and serial on the unit label.</p></div><BatteryCharging size={20} /></header>
+      {canRegister && <div className="side-column inventory-management">
+        <div className="inventory-tabs management-tabs" role="group" aria-label="Catalog and registration">
+          <button type="button" aria-pressed={management === 'register'} onClick={() => setManagement('register')}>Register</button>
+          <button type="button" aria-pressed={management === 'catalog'} onClick={() => setManagement('catalog')}>Import models</button>
+        </div>
+        <section className="panel" hidden={management !== 'register'}>
+        <header className="panel-header"><h2>Register battery</h2><BatteryCharging size={18} /></header>
         <form className="detail-body registration-form" onSubmit={register}>
           <LabelIntake models={models} onApply={(draft) => {
             if (draft.modelId) setModelId(draft.modelId);
@@ -86,16 +170,15 @@ export default function BatteryInventory({ batteries, models, loading, error, on
             setFormError(''); setExisting('');
           }} />
           <fieldset disabled={busy || blocked || loading || !models.length}>
-            {models[0] && <div className="model-summary"><span>Passport issuer</span><strong>{models[0].manufacturer}</strong></div>}
-            <label>Battery model<select name="modelId" required value={modelId} onChange={(event) => {
+            <label>Battery model<select className="catalog-select" name="modelId" required value={modelId} onChange={(event) => {
               setModelId(event.target.value); setExisting(''); setFormError('');
             }}>
               <option value="">Choose a model</option>
               {models.map((entry) => <option key={entry.id} value={entry.id}>{entry.model} · {entry.revision} · {entry.deviceType}</option>)}
             </select></label>
             {model && <div className="model-summary">
-              <span>{model.specifications.nominalVoltageV} V · {model.specifications.capacityAh} Ah · {model.specifications.configuration ?? 'Pack-level view'}
-                {model.geometry?.packDimensionsMm ? ' · Measured pack dimensions' : ' · Illustrative 3D shape'}</span>
+              <strong>{model.manufacturer}</strong>
+              <span>{model.specifications.nominalVoltageV} V · {model.specifications.capacityAh} Ah{model.specifications.configuration ? ` · ${model.specifications.configuration}` : ''}</span>
             </div>}
             <label>Serial number<input name="serialNumber" required maxLength={80} value={serialNumber}
               onChange={(event) => { setSerialNumber(event.target.value); setExisting(''); setFormError(''); }} /></label>
@@ -116,7 +199,7 @@ export default function BatteryInventory({ batteries, models, loading, error, on
             setBlocked(false);
           }}>Check inventory</button>}
         </form>
-      </section><CatalogImport onImported={onRefresh} /></div>}
+      </section><div hidden={management !== 'catalog'}><CatalogImport onImported={onRefresh} /></div></div>}
     </div>
   </>;
 }

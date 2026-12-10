@@ -4,6 +4,7 @@ import { RegistryClient, requireTarId } from './registry/client.js';
 import { batteryId as demoBatteryId, buildPassports } from './registry/fixtures.js';
 import { passportResponse, savePassportSnapshot } from './passport-store.js';
 import { withTransaction } from './db.js';
+import { publicPassportData, publicVersionDelta } from './public-passport.js';
 import { buildUnitPassport } from './battery-catalog.js';
 import { findModel, importModels, listModels } from './catalog-store.js';
 import { mountIssuerSession } from './issuer-session.js';
@@ -141,21 +142,37 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
     res.json(await generateLabelDraft(labelText, await listModels(pool)));
   });
 
-  async function listPassports(_req, res, publicView = false) {
+  async function listPassports(_req, res, publicView = false, archived = false) {
     const { rows } = await pool.query(`
       SELECT p.battery_id, p.model_id, p.serial_number, p.registration_status, p.registry_version,
              m.data ->> 'model' AS model_name
       FROM passports p LEFT JOIN battery_models m ON m.id = p.model_id
-      WHERE p.archived_at IS NULL AND (NOT $1::boolean OR p.registration_status = 'registered')
+      WHERE (p.archived_at IS NOT NULL) = $2::boolean
+        AND (NOT $1::boolean OR p.registration_status = 'registered')
       ORDER BY p.created_at DESC, p.battery_id
-    `, [publicView]);
+    `, [publicView, archived]);
     res.json({ batteries: rows.map((row) => ({
       batteryId: row.battery_id, modelId: row.model_id, modelName: row.model_name, serialNumber: row.serial_number,
       status: row.registration_status, version: row.registry_version,
     })) });
   }
   app.get('/api/v1/passports', requireStaff, (req, res) => listPassports(req, res));
+  app.get('/api/v1/passports/archived', requireIssuer, (req, res) => listPassports(req, res, false, true));
   app.get('/api/v1/read/passports', requireReader, (req, res) => listPassports(req, res, true));
+
+  for (const action of ['archive', 'restore']) {
+    app.post(`/api/v1/passports/:batteryId/${action}`, requireIssuer, async (req, res) => {
+      const id = text(req.params.batteryId, 'batteryId', { max: 80 });
+      const archive = action === 'archive';
+      const { rows } = await pool.query(`
+        UPDATE passports SET archived_at = CASE WHEN $2 THEN COALESCE(archived_at, now()) ELSE NULL END
+        WHERE battery_id = $1 AND registration_status = 'registered'
+        RETURNING battery_id, archived_at
+      `, [id, archive]);
+      if (!rows.length) throw new HttpError(404, 'passport_not_found', 'No registered passport exists for that battery.');
+      res.json({ batteryId: rows[0].battery_id, archived: rows[0].archived_at !== null });
+    });
+  }
 
   app.post('/api/v1/passports', requireIssuer, async (req, res) => {
     const profileId = requireTarId(profileTarId);
@@ -187,8 +204,11 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
     } catch (error) {
       if (error.code === '23505') {
         const { rows } = await pool.query(`
-          SELECT battery_id FROM passports WHERE serial_scope = $1 AND upper(serial_number) = upper($2)
+          SELECT battery_id, archived_at FROM passports WHERE serial_scope = $1 AND upper(serial_number) = upper($2)
         `, [serialScope, serial]);
+        if (rows[0]?.archived_at) {
+          throw new HttpError(409, 'passport_archived', 'This model and serial already have an archived passport. Restore it from the archived inventory.');
+        }
         const conflict = new HttpError(409, 'passport_exists', 'This model and serial already have a passport. Open the existing record.');
         conflict.batteryId = rows[0]?.battery_id;
         throw conflict;
@@ -236,21 +256,13 @@ export function createApp({ pool, registry, profileTarId, corsOrigin = process.e
     if (!latest.rowCount) throw new HttpError(404, 'passport_not_found', 'No active passport exists for that battery.');
     const passport = passportResponse(latest.rows[0], true);
     if (publicView) {
-      const { battery, technical_specifications, inspection_history, maintenance_history, defect_records } = passport.data;
-      const { id, serialNumber, model, modelRevision, manufacturer, issuer, category, simulated, manufacturingYear } = battery;
-      const { chemistry, nominalVoltageV, capacityAh, energyWh } = technical_specifications;
-      passport.data = {
-        battery: { id, serialNumber, model, modelRevision, manufacturer, issuer, category, simulated, manufacturingYear },
-        technical_specifications: { chemistry, nominalVoltageV, capacityAh, energyWh },
-        inspection_history: inspection_history.map(({ id, date, componentId, locationType, locationLabel, evidence, result, stateOfHealthPercent, measuredPackVoltageV, cycleCount }) =>
-          ({ id, date, ...(componentId ? { componentId } : {}), locationType, locationLabel, evidence, result, stateOfHealthPercent, measuredPackVoltageV, cycleCount })),
-        maintenance_history: maintenance_history.map(({ id, date, componentId }) =>
-          ({ id, date, componentId, description: 'Repair recorded' })),
-        defect_records: defect_records.map(({ id, inspectionId, componentId, status, locationType, locationLabel }) => ({
-          id, inspectionId, ...(componentId ? { componentId } : {}), status,
-          locationType: locationType ?? (componentId ? 'component' : 'unknown'), locationLabel,
-        })),
-      };
+      const { rows: [previous] } = await pool.query(`
+        SELECT version, payload FROM passport_versions
+        WHERE battery_id = $1 AND version < $2
+        ORDER BY version DESC LIMIT 1
+      `, [id, passport.registryVersion]);
+      passport.delta = publicVersionDelta(passport.data, previous?.payload, passport.registryVersion, previous?.version ?? null);
+      passport.data = publicPassportData(passport.data);
     }
     res.json({ passport });
   }
