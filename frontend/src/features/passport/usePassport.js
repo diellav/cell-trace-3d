@@ -40,6 +40,7 @@ export function usePassport(batteryId, api = passportApi) {
 
   async function perform(action, payload) {
     setBusy(action);
+    if (action === 'verify') setVerification(null);
     setError('');
     setNotice('');
     try {
@@ -54,7 +55,11 @@ export function usePassport(batteryId, api = passportApi) {
           return false;
         }
         setVerification(result);
-        setNotice('Registry version and payload checksum verified.');
+        if (result.anchor?.status === 'mismatch') setError('The on-chain checksum differs from the verified Registry payload.');
+        else if (result.anchor?.status === 'wrong-chain') setError('The configured network does not match this TAR.');
+        else setNotice(result.anchor?.status === 'matched'
+          ? 'Registry payload and on-chain checksum match.'
+          : 'Registry version and payload checksum verified.');
       } else {
         setPassport(result.passport);
         setVerification(null);

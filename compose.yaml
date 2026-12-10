@@ -51,6 +51,7 @@ services:
       PORT: 3000
       DATABASE_URL: postgres://${POSTGRES_USER:-celltrace}:${POSTGRES_PASSWORD:-celltrace_local_dev_only}@postgres:5432/${POSTGRES_DB:-celltrace}
       DCAP_BASE_URL: http://registry-api:8080
+      CELLTRACE_CHAIN_RPC_URL: ${CELLTRACE_CHAIN_RPC_URL:-http://ethereum:8545}
       DCAP_ROOT_TAR_ID: ${DCAP_ROOT_TAR_ID:-}
       DCAP_PROFILE_TAR_ID: ${DCAP_PROFILE_TAR_ID:-}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}

@@ -3,7 +3,8 @@ import { Activity, ArrowLeft, ArrowUpRight, BatteryCharging, Boxes, ChevronRight
 import { passportApi, readerApi } from './api/passports.js';
 import BatteryInventory from './features/passport/BatteryInventory.jsx';
 import BatteryMap from './features/passport/BatteryMap.jsx';
-import { ComponentDetails, History, PassportOverview, RegistryDetails } from './features/passport/PassportDetails.jsx';
+import { ComponentDetails, History, PassportOverview } from './features/passport/PassportDetails.jsx';
+import RegistryExplorer from './features/passport/RegistryExplorer.jsx';
 import ServiceForm from './features/passport/ServiceForm.jsx';
 import CorrectionForm from './features/passport/CorrectionForm.jsx';
 import { usePassport } from './features/passport/usePassport.js';
@@ -111,7 +112,7 @@ function ManufacturerWorkspace({ user, signOut, busy, error }) {
 }
 
 function PassportWorkspace({ batteryId, view, inspector, homeLabel }) {
-  const { passport, state, busy, verification, error, notice, reconcile, reload, perform } = usePassport(batteryId);
+  const { passport, state, busy, error, notice, reconcile, reload, perform } = usePassport(batteryId);
   const [selectedId, setSelected] = useState(null);
   const [form, setForm] = useState(null);
   const [hasInsights, setHasInsights] = useState(false);
@@ -129,6 +130,8 @@ function PassportWorkspace({ batteryId, view, inspector, homeLabel }) {
     showActions={!inspector || view.id !== 'history'}
     onCorrect={(defect) => setForm({ action: 'correctDefect', defect })}
     onInspect={() => setForm('inspect')} onRepair={() => setForm('repair')} />;
+
+  const history = <History data={data} onCorrect={(defect) => setForm({ action: 'correctDefect', defect })} />;
 
   async function save(action, payload) {
     if (await perform(action, payload)) {
@@ -154,11 +157,11 @@ function PassportWorkspace({ batteryId, view, inspector, homeLabel }) {
             <h1 id="battery-title">{serial}</h1>
             <p>{data ? `${data.battery.model}${data.battery.modelRevision ? ` ${data.battery.modelRevision}` : ''} · ${data.battery.manufacturer}` : 'Loading battery identity…'}</p>
           </div>
-          {passport && <div className="hero-meta">
-            <span className="tag version">Passport v{passport.registryVersion}</span>
-            <span className="status" data-status={passport.verified && !reconcile ? 'registry-verified' : 'check-required'}>
-              {passport.verified && !reconcile ? 'registry verified' : 'check required'}</span>
-            {openDefects > 0 && <span className="status" data-status="open">{openDefects} open {openDefects === 1 ? 'defect' : 'defects'}</span>}
+          {passport && view.id !== 'registry' && <div className="hero-meta">
+            {!inspector && <span className="tag version">Passport v{passport.registryVersion}</span>}
+            {!inspector && <span className="status" data-status={passport.verified && !reconcile ? 'registry-verified' : 'check-required'}>
+              {passport.verified && !reconcile ? 'registry verified' : 'check required'}</span>}
+            {view.id !== 'history' && openDefects > 0 && <span className="status" data-status="open">{openDefects} open {openDefects === 1 ? 'defect' : 'defects'}</span>}
             {data?.battery.simulated && <span className="tag">Simulated battery</span>}
           </div>}
         </section>
@@ -175,7 +178,7 @@ function PassportWorkspace({ batteryId, view, inspector, homeLabel }) {
           </button>}
         {notice && <p role="status" className="message success">{notice}</p>}
         {view.id === 'passport' && <>
-        {data && <PassportOverview data={data} />}
+        {data && !inspector && <PassportOverview data={data} />}
         <div className="workspace-grid">
           <div className="main-column">
             <BatteryMap battery={data?.battery} specifications={data?.technical_specifications}
@@ -203,8 +206,8 @@ function PassportWorkspace({ batteryId, view, inspector, homeLabel }) {
               window.setTimeout(() => document.getElementById('ai-insights')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
             }}><ArrowLeft size={15} /> Back to AI Insights</button>
           </div>}
-          <div className="workspace-grid">
-          <History data={data} onCorrect={(defect) => setForm({ action: 'correctDefect', defect })} />
+          <div className={`workspace-grid${inspector ? ' inspector-history-grid' : ''}`}>
+          {!inspector && history}
           <div className="side-column">
             {data && <section className="panel detail-body"><label>Component
               <select value={selected} onChange={(event) => setSelected(event.target.value)}>
@@ -213,11 +216,10 @@ function PassportWorkspace({ batteryId, view, inspector, homeLabel }) {
             </label></section>}
             {componentDetails}
           </div>
+          {inspector && history}
         </div></>}
-        {view.id === 'registry' && <div className="verification-view">
-          <RegistryDetails passport={passport} verification={verification} disabled={unavailable} busy={busy}
-            onVerify={() => void perform('verify')} />
-        </div>}
+        {view.id === 'registry' && passport && <RegistryExplorer key={passport.registryVersion}
+          passport={passport} disabled={unavailable || Boolean(busy)} />}
       </div>
     {typeof form === 'string' && passport && <ServiceForm action={form} passport={passport} selected={selected}
       busy={busy} error={error} reconcile={reconcile} onClose={() => setForm(null)} onSubmit={save} />}

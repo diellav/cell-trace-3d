@@ -1,11 +1,21 @@
-import { ArrowDown, ArrowLeft, ArrowRight, GitCompare, RefreshCw } from 'lucide-react';
-import { History, PassportMetrics, RegistryDetails } from './PassportDetails.jsx';
+import { lazy, Suspense, useRef, useState } from 'react';
+import { ArrowDown, ArrowLeft, ArrowRight, BookOpen, GitCompare, ShieldCheck } from 'lucide-react';
+import { History, PassportMetrics, Status } from './PassportDetails.jsx';
 import { usePassport } from './usePassport.js';
 import { readerApi } from '../../api/passports.js';
 import WorkspaceSidebar from './WorkspaceSidebar.jsx';
+const PassportBook = lazy(() => import('./PassportBook.jsx'));
 
 export default function PassportReader({ batteryId, session }) {
-  const { passport, verification, state, busy, error, notice, reconcile, reload, perform } = usePassport(batteryId, readerApi);
+  const { passport, verification, state, busy, error, notice, reconcile, perform } = usePassport(batteryId, readerApi);
+  const [bookPage, setBookPage] = useState(null);
+  const bookOpener = useRef(null);
+
+  function openBook(event, page) {
+    bookOpener.current = event.currentTarget;
+    setBookPage(page);
+  }
+
   const data = passport?.data;
   const params = new URLSearchParams(window.location.search);
   const from = params.get('from');
@@ -24,9 +34,6 @@ export default function PassportReader({ batteryId, session }) {
         <a className="text-action" href={from === 'workspace' ? returnUrl.href : './#batteries'}>
           <ArrowLeft size={16} /> {from === 'workspace' ? 'Back to workspace' : 'Back to batteries'}
         </a>
-        <button type="button" className="text-action" disabled={Boolean(busy)} onClick={() => void reload()}>
-          <RefreshCw size={15} /> Reload
-        </button>
       </div>
       <section className="reader-identity">
         <div>
@@ -45,6 +52,8 @@ export default function PassportReader({ batteryId, session }) {
           {data.battery.modelRevision && <><dt>Model revision</dt><dd>{data.battery.modelRevision}</dd></>}
           {data.battery.simulated && <><dt>Record type</dt><dd>Simulated battery</dd></>}
         </dl>}
+        {data && <button type="button" className="button primary reader-open-book" onClick={(event) => openBook(event, 0)}>
+          <BookOpen size={18} /> Open passport</button>}
       </section>
       {state === 'loading' && <p role="status" className="message">Reading the passport…</p>}
       {state === 'empty' && <p className="message">Passport not found. Check the link with the issuer.</p>}
@@ -58,16 +67,31 @@ export default function PassportReader({ batteryId, session }) {
               <div className="detail-body">
                 <p>{[data.technical_specifications.chemistry, data.battery.category, data.battery.manufacturingYear].filter(Boolean).join(' · ')}</p>
                 <PassportMetrics data={data} />
-                <dl className="reader-battery-id">
-                  <dt>CellTrace battery ID</dt><dd className="mono">{data.battery.id}</dd>
-                </dl>
               </div>
             </section>
-            <RegistryDetails compact passport={passport} verification={verification} disabled={state !== 'ready' || reconcile}
-              busy={busy} onVerify={() => void perform('verify')} />
+            <section className="panel registry-compact reader-proof-card">
+              <header className="panel-header"><h2>Registry verification</h2><ShieldCheck size={19} aria-hidden="true" /></header>
+              <div className="detail-body">
+                <Status value={passport.verified && !reconcile ? 'registry-verified' : 'check-required'} />
+                <p className="verification-description">Check the stored passport against its blockchain checksum.</p>
+                <button type="button" className="button primary sm" aria-disabled={Boolean(busy) || state !== 'ready' || reconcile}
+                  onClick={(event) => {
+                    if (busy || state !== 'ready' || reconcile) return;
+                    openBook(event, 3);
+                    void perform('verify');
+                  }}>
+                  <ShieldCheck size={15} /> Verify passport
+                </button>
+              </div>
+            </section>
         </div>
         {passport.delta && <PassportChanges delta={passport.delta} />}
-        <History data={data} linkable />
+        <div id="reader-service-history"><History data={data} linkable /></div>
+        {bookPage !== null && <Suspense fallback={<p role="status">Opening passport…</p>}>
+          <PassportBook passport={passport} verification={verification} busy={busy} error={error}
+            disabled={state !== 'ready' || reconcile} initialPage={bookPage} openerRef={bookOpener}
+            onVerify={() => void perform('verify')} onClose={() => setBookPage(null)} />
+        </Suspense>}
       </>}
     </div>
     </main>

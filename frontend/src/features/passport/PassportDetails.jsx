@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { Activity, AlertTriangle, BatteryCharging, Box, ClipboardList, Copy, PenLine, ShieldCheck, Wrench, Zap } from 'lucide-react';
+import { Activity, AlertTriangle, BatteryCharging, Box, ClipboardList, PenLine, Wrench, Zap } from 'lucide-react';
 
 export function Status({ value }) {
   return <span className="status" data-status={value}>{value.replaceAll('-', ' ')}</span>;
@@ -69,7 +68,7 @@ export function ComponentDetails({ data, selected, onInspect, onRepair, onCorrec
   const latest = inspections.reduce((current, item) =>
     !current || item.date >= current.date ? item : current, null);
   return <section className="panel details">
-    <header className="panel-header"><div><h2>Component details</h2><p>Condition and recorded defects</p></div><Box size={20} /></header>
+    <header className="panel-header"><h2>Component details</h2><Box size={20} /></header>
     <div className="detail-body">
       <div className="component-name"><strong>{selected}</strong>{component &&
         <Status value={defects.some(({ status }) => status === 'open') ? 'open-defect' : component.status} />}</div>
@@ -93,58 +92,6 @@ export function ComponentDetails({ data, selected, onInspect, onRepair, onCorrec
             onClick={onRepair}><Wrench size={17} /> Record repair</button>
         </div>}
       </> : <p>Register the demo passport to view its component records.</p>}
-    </div>
-  </section>;
-}
-
-export function RegistryDetails({ passport, verification, disabled, busy, onVerify, compact = false }) {
-  const [copyResult, setCopyResult] = useState(null);
-  const confirmed = passport?.verified && !disabled;
-  const version = verification?.version ?? passport?.registryVersion;
-  const tarId = passport?.passportTarId;
-  const checksum = verification?.checksum ?? passport?.registryChecksum;
-  const details = confirmed && tarId && version != null && checksum
-    ? `Compellio Registry verification\nTAR ID: ${tarId}\nVersion: ${version}\nSHA-256 checksum: ${checksum}`
-    : '';
-  const copied = details && copyResult?.details === details ? copyResult.copied : null;
-
-  async function copyDetails() {
-    try {
-      await navigator.clipboard.writeText(details);
-      setCopyResult({ details, copied: true });
-    } catch {
-      setCopyResult({ details, copied: false });
-    }
-  }
-
-  const recordDetails = <dl><dt>Version</dt><dd>{version}</dd>
-    <dt>TAR ID</dt><dd className="mono">{tarId}</dd>
-    <dt>SHA-256 checksum</dt><dd className="mono">{checksum}</dd></dl>;
-
-  return <section className={compact ? 'panel registry registry-compact' : 'panel registry'}>
-    <header className="panel-header"><h2>Registry verification</h2><ShieldCheck size={19} /></header>
-    <div className="detail-body">
-      <Status value={confirmed ? 'registry-verified' : passport ? 'check-required' : 'not-registered'} />
-      <p className="verification-description">{compact && version != null
-        ? `Passport v${version} · Compellio Registry`
-        : 'Check the passport version and checksum against Compellio Registry.'}</p>
-      {passport && <>
-        {!compact && recordDetails}
-        <div className="verification-actions">
-          <button className="button secondary" disabled={disabled || Boolean(busy)} onClick={onVerify}>
-            <ShieldCheck size={16} /> {busy === 'verify' ? 'Checking…' : 'Verify passport'}
-          </button>
-          <button className="button secondary" disabled={!details || Boolean(busy)} onClick={() => void copyDetails()}>
-            <Copy size={16} /> Copy verification details
-          </button>
-        </div>
-        <p role="status" className="verification-copy-status">
-          {copied === true ? 'Verification details copied.' : copied === false ? 'Clipboard unavailable. Copy the details below.' : null}
-        </p>
-        {copied === false && <textarea aria-label="Verification details" readOnly value={details}
-          rows={4} onFocus={(event) => event.target.select()} />}
-        {compact && <details className="registry-proof"><summary>Registry identifiers</summary>{recordDetails}</details>}
-      </>}
     </div>
   </section>;
 }
